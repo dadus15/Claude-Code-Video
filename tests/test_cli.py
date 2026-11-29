@@ -39,3 +39,10 @@ def test_cli_full_flow(tmp_path, synth_video, planted_codes, capsys):
     other = np.zeros((9, 15), int)
     imwrite(q, synth.render_scene(other)[y:y + h, x:x + w])
     assert main(["search", "--db", str(db), "--query", str(q), "--near", "14"]) == 1
+
+
+def test_sample_command(tmp_path, synth_video):
+    out = tmp_path / "próbka"
+    assert main(["sample", synth_video.path, "--at", "2", "--duration", "5", "--frames", "2", "--out", str(out)]) == 0
+    assert (out / "probka.mp4").stat().st_size > 0
+    assert (out / "klatka_1.png").exists() and (out / "klatka_2.png").exists()

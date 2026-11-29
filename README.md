@@ -89,6 +89,14 @@ py -m hotfun frame D:\nagrania\hotfun.mp4 --at 02:13:45.2 --out trafienie.png --
 - `--debug dbg.png` zapisuje obraz z zaznaczonymi komórkami zrzutu (przydatne, gdy rozpoznanie jest niepewne).
 - `frame` zapisuje klatkę z danego czasu, żeby można było naocznie sprawdzić trafienie.
 
+## Przygotowanie próbki do strojenia
+Całego pliku nie trzeba nikomu wysyłać. Do strojenia wystarczy krótki fragment i kilka klatek:
+```
+py -m hotfun sample D:\nagrania\hotfun.mp4 --at 00:10:00 --duration 60 --out probka
+```
+Fragment jest kopiowany bez ponownego kodowania (trwa sekundy). W folderze `probka` powstaną
+`probka.mp4` i `klatka_1..3.png`.
+
 ## Wydajność (zmierzona)
 - Nagranie 1080p, 60 kl/s, 8 Mb/s, 4 rdzenie CPU: **~10× szybciej niż czas rzeczywisty**.
   20 GB przy 8 Mb/s to ~5,5 h wideo, czyli **ok. 30 min** na 4 rdzeniach; na 8–16 rdzeniach proporcjonalnie krócej.

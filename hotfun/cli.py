@@ -190,6 +190,26 @@ def cmd_frame(a) -> int:
     return 0
 
 
+def cmd_sample(a) -> int:
+    """Wycina krótki fragment bez ponownego kodowania + kilka pełnych klatek PNG (do przesłania)."""
+    import subprocess
+    from .video import ffmpeg_exe
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    start = parse_time(a.at)
+    clip = out / "probka.mp4"
+    subprocess.run([ffmpeg_exe(), "-v", "error", "-y", "-nostdin", "-ss", f"{start:.3f}", "-i", a.video,
+                    "-t", f"{a.duration:.3f}", "-map", "0:v:0", "-c", "copy", str(clip)], check=True)
+    for k in range(a.frames):
+        t = start + (k + 0.5) * a.duration / a.frames
+        imwrite(out / f"klatka_{k + 1}.png", read_frame(a.video, t))
+    mb = clip.stat().st_size / 1e6
+    print(f"Zapisano do {out}: probka.mp4 ({mb:.0f} MB, {a.duration:g} s) i {a.frames} klatek PNG.")
+    if mb > 95:
+        print("Plik > 95 MB: skróć --duration (np. 30), jeśli chcesz go wysłać przez GitHub.")
+    return 0
+
+
 def cmd_info(a) -> int:
     st = Store(a.db)
     m = st.meta()
@@ -249,6 +269,14 @@ def build_parser() -> argparse.ArgumentParser:
     f.add_argument("--out", default="klatka.png")
     f.add_argument("--config", help="nanieś siatkę z configu")
     f.set_defaults(func=cmd_frame)
+
+    sm = sub.add_parser("sample", help="wytnij krótki fragment + klatki PNG (do przesłania/strojenia)")
+    sm.add_argument("video")
+    sm.add_argument("--at", default="0", help="początek, np. 00:10:00")
+    sm.add_argument("--duration", type=float, default=60.0, help="długość w sekundach")
+    sm.add_argument("--frames", type=int, default=3, help="ile pełnych klatek PNG zapisać")
+    sm.add_argument("--out", default="probka")
+    sm.set_defaults(func=cmd_sample)
 
     n = sub.add_parser("info", help="informacje o indeksie")
     n.add_argument("--db", required=True)
