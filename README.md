@@ -22,6 +22,14 @@ py -m hotfun cam-pliki --db gry.db
 py -m hotfun legend
 py -m hotfun cam-search --db gry.db --uklad "S2PZZ 2PR13 A3WPP"
 ```
+- W trakcie indeksowania widać **bieżący status**: linię odświeżaną co pół sekundy oraz trwały wpis co 10%:
+  ```
+    Start: 16 odcinków na 4 procesach (pierwszy wynik pojawi się po kilku sekundach).
+     10%  po 1:02: przeanalizowano 3:12 nagrania, stron 571, numery gier 149392–154507
+     20%  po 2:01: przeanalizowano 6:23 nagrania, stron 1140, numery gier 149392–159650
+    6:51/31:54 [####----------------]  21.5% | stron 1219 | gier ~10971 | nr 149392–160400 | tempo 3.2x | zostało ~7:50
+  ```
+  Tempo 3.2x oznacza, że program analizuje nagranie 3,2 raza szybciej, niż trwa jego odtwarzanie.
 - Kolejny film dopisujesz tym samym poleceniem `cam-index nowy.mp4 --db gry.db`.
 - Ponowne zindeksowanie tego samego pliku zastępuje jego dane. `--nowa` zaczyna bazę od zera.
 - Ta sama gra widziana w kilku plikach jest scalana, czyli figury z obu obserwacji są łączone głosowaniem.

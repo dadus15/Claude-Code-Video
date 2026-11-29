@@ -247,13 +247,10 @@ def cmd_split(a) -> int:
 
 
 # ================================================================ tryb kamery (nagranie telefonem)
-def _cam_progress(done: int, total: int, elapsed: float) -> None:
-    from .indexer import default_progress
-    default_progress(done, total, elapsed)
-
-
 def cmd_cam_index(a) -> int:
     from .cam.index import index_video, open_db
+    from .cam.status import ConsoleStatus
+    status = ConsoleStatus()
     db = a.db
     if a.nowa:
         open_db(db, new=True).close()
@@ -262,7 +259,7 @@ def cmd_cam_index(a) -> int:
         print(f"[{n}/{len(a.video)}] {video}  {info.width}x{info.height}  {info.fps:g} kl/s  "
               f"długość {fmt_time(info.duration)}  -> baza {db}")
         st = index_video(video, a.profile, db, workers=a.workers, segment_s=a.segment, pages_dir=a.save_pages,
-                         progress=_cam_progress)
+                         progress=status)
         print(f"   gotowe w {fmt_time(st['index_seconds'])}: stron {st['n_pages']}, gier {st['n_games']} "
               f"(numery {st['game_min']}–{st['game_max']})"
               + (f", wspólnych z innymi plikami {st['merged_with_existing']}" if st["merged_with_existing"] else ""))

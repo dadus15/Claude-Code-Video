@@ -5,7 +5,7 @@ import multiprocessing
 import os
 import sqlite3
 import time
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -52,7 +52,8 @@ def analyze_page(prof: Profile, sym: SymbolModel, dig: DigitModel, page) -> Page
 
 
 def _segment(path: str, profile_dir: str, start: float, duration: float, keep_until: float,
-             pages_dir: str | None) -> list[PageResult]:
+             pages_dir: str | None, seg_id: int = 0, queue=None) -> list[PageResult]:
+    """Jeden odcinek nagrania w osobnym procesie. Postęp (co ~0,5 s) trafia do `queue`."""
     cv2.setNumThreads(1)          # jeden wątek na proces: procesów jest tyle, ile rdzeni
     prof = Profile.load(profile_dir)
     sym = SymbolModel.load(prof.model_path("symbols.npz"))
@@ -60,13 +61,23 @@ def _segment(path: str, profile_dir: str, start: float, duration: float, keep_un
     out = []
     ex = PageExtractor(prof)
     ex.decoder_threads = 1
+    seg_len = min(keep_until - start, duration)
+    last_sent = 0.0
     for page in ex.iter_pages(path, start, duration):
         if page.t_start >= keep_until:     # strona zaczyna się w zakładce: należy do następnego odcinka
             break
-        out.append(analyze_page(prof, sym, dig, page))
+        r = analyze_page(prof, sym, dig, page)
+        out.append(r)
         if pages_dir:
             cv2.imwrite(os.path.join(pages_dir, f"{page.t_start:010.3f}.jpg"), page.image,
                         [cv2.IMWRITE_JPEG_QUALITY, 90])
+        if queue is not None and time.time() - last_sent > 0.5:
+            last_sent = time.time()
+            game = decode_sequence([r.digit_costs], max(prof.number_lengths))[0][0] if r.digit_costs else None
+            queue.put({"type": "segment", "seg": seg_id, "done_s": min(page.t_end - start, seg_len),
+                       "pages": len(out), "last_game": game})
+    if queue is not None:
+        queue.put({"type": "segment", "seg": seg_id, "done_s": seg_len, "pages": len(out), "last_game": None})
     return out
 
 
@@ -122,7 +133,8 @@ def merge_observations(obs: list[tuple[np.ndarray, np.ndarray]]) -> tuple[np.nda
 
 def index_video(path: str, profile_dir: str, db_path: str | Path, workers: int | None = None,
                 segment_s: float = 120.0, pages_dir: str | None = None,
-                progress: Callable[[int, int, float], None] | None = None) -> dict:
+                progress: Callable[[dict], None] | None = None) -> dict:
+    """`progress` dostaje zdarzenia postępu (patrz hotfun.cam.status.ConsoleStatus)."""
     info = probe(path)
     prof = Profile.load(profile_dir)
     workers = workers or max(1, os.cpu_count() or 2)
@@ -136,19 +148,33 @@ def index_video(path: str, profile_dir: str, db_path: str | Path, workers: int |
     starts = list(np.arange(0.0, info.duration, segment_s))
     jobs = [(float(s), float(min(segment_s + overlap, info.duration - s)), float(s + segment_s)) for s in starts]
     t0 = time.time()
+    report = progress or (lambda ev: None)
+    report({"type": "start", "duration": info.duration, "workers": workers, "segments": len(jobs),
+            "name": Path(path).name})
     results: list[list[PageResult] | None] = [None] * len(jobs)
     if workers == 1:
+        class _Direct:              # w tym samym procesie: zdarzenia od razu do statusu
+            put = staticmethod(report)
         for i, (s, d, k) in enumerate(jobs):
-            results[i] = _segment(path, str(profile_dir), s, d, k, pages_dir)
-            if progress:
-                progress(i + 1, len(jobs), time.time() - t0)
+            results[i] = _segment(path, str(profile_dir), s, d, k, pages_dir, i, _Direct)
     else:
-        with ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn")) as ex:
-            futs = {ex.submit(_segment, path, str(profile_dir), s, d, k, pages_dir): i for i, (s, d, k) in enumerate(jobs)}
-            for n, f in enumerate(as_completed(futs), 1):
-                results[futs[f]] = f.result()
-                if progress:
-                    progress(n, len(jobs), time.time() - t0)
+        ctx = multiprocessing.get_context("spawn")
+        with ctx.Manager() as mgr:
+            q = mgr.Queue()
+            with ProcessPoolExecutor(max_workers=workers, mp_context=ctx) as ex:
+                futs = {ex.submit(_segment, path, str(profile_dir), s, d, k, pages_dir, i, q): i
+                        for i, (s, d, k) in enumerate(jobs)}
+                pending = set(futs)
+                while pending:
+                    done, pending = wait(pending, timeout=0.3, return_when=FIRST_COMPLETED)
+                    while True:
+                        try:
+                            report(q.get_nowait())
+                        except Exception:
+                            break
+                    for f in done:
+                        results[futs[f]] = f.result()
+    report({"type": "phase", "text": "Analiza nagrania zakończona. Odczyt numerów gier dla całej sekwencji stron..."})
     pages = [p for r in results for p in r]
     pages.sort(key=lambda p: p.t_start)
 
@@ -167,6 +193,7 @@ def index_video(path: str, profile_dir: str, db_path: str | Path, workers: int |
                 g["first"] = (pid, i + 1, p.t_start, p.t_end)
                 g["cost"] = cost
 
+    report({"type": "phase", "text": f"Zapis {len(games)} gier do bazy {db_path}..."})
     db = open_db(db_path)
     vpath = str(Path(path).resolve())
     old = db.execute("SELECT id FROM videos WHERE path=?", (vpath,)).fetchone()
@@ -207,6 +234,7 @@ def index_video(path: str, profile_dir: str, db_path: str | Path, workers: int |
     db.commit()
     total = db.execute("SELECT COUNT(*), COUNT(DISTINCT video_id) FROM games").fetchone()
     db.close()
+    report({"type": "done"})
     return {"mode": "camera", "video": vpath, "duration": info.duration, "fps": info.fps,
             "n_pages": len(pages), "n_games": len(games), "game_min": gmin, "game_max": gmax,
             "merged_with_existing": merged, "db_games_total": total[0], "db_videos": total[1],
