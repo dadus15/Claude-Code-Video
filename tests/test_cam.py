@@ -19,13 +19,13 @@ DATA = Path(__file__).resolve().parent / "data" / "hotfun"
 
 # ---------- kody figur ----------
 def test_parse_query_formats():
-    a = parse_query("S2PZZ 2P713 A3WPP")
-    assert codes_to_text(a) == "S2PZZ2P713A3WPP"
-    assert list(parse_query("s 2 p z z / 2 p 7 1 3 / a 3 w p p")) == list(a)
+    a = parse_query("S2PZZ 2PR13 A3WPP")
+    assert codes_to_text(a) == "S2PZZ2PR13A3WPP"
+    assert list(parse_query("s 2 p z z / 2 p r 1 3 / a 3 w p p")) == list(a)
     assert parse_query("?????" * 3).tolist() == [UNKNOWN] * 15
 
 
-@pytest.mark.parametrize("bad", ["S2PZZ 2P713 A3WP", "S2PZZ 2P713 A3WPX"])
+@pytest.mark.parametrize("bad", ["S2PZZ 2PR13 A3WP", "S2PZZ 2PR13 A3WPX"])
 def test_parse_query_errors(bad):
     with pytest.raises(ValueError):
         parse_query(bad)
@@ -83,16 +83,18 @@ def test_search_ranking(tmp_path):
     db = tmp_path / "g.db"
     con = sqlite3.connect(db)
     con.executescript(SCHEMA)
-    rows = [(100, "S2PZZ2P713A3WPP"), (101, "S2PZZ2P713A3WP?"), (102, "S2PZZ2P713A3WPC"),
-            (103, "CCCCCCCCCCCCCCC"), (104, "S2PZZ2P713A3WCC")]
-    con.executemany("INSERT INTO games VALUES(?,?,?,?,?,?,?,?,?,?)",
-                    [(g, c, "", 1, 1, 1.0, 2.0, 60, 1, 0.1) for g, c in rows])
+    rows = [(100, "S2PZZ2PR13A3WPP"), (101, "S2PZZ2PR13A3WP?"), (102, "S2PZZ2PR13A3WPC"),
+            (103, "CCCCCCCCCCCCCCC"), (104, "S2PZZ2PR13A3WCC")]
+    con.execute("INSERT INTO videos(id, path, name) VALUES(1, '/x/a.mp4', 'a.mp4')")
+    con.executemany("INSERT INTO games VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                    [(g, c, "", 1, 1, 1, 1.0, 2.0, 60, 1, 0.1) for g, c in rows])
     con.commit(); con.close()
-    hits = search(db, parse_query("S2PZZ 2P713 A3WPP"), max_mismatches=2)
+    hits = search(db, parse_query("S2PZZ 2PR13 A3WPP"), max_mismatches=2)
     assert [(h.game, h.matches, h.mismatches, h.unknown) for h in hits] == [
         (100, 15, 0, 0), (101, 14, 0, 1), (102, 14, 1, 0), (104, 13, 2, 0)]
+    assert hits[0].video == "a.mp4"
     # '?' w zapytaniu = dowolna figura
-    hits = search(db, parse_query("S2PZZ 2P713 A3W??"), max_mismatches=0)
+    hits = search(db, parse_query("S2PZZ 2PR13 A3W??"), max_mismatches=0)
     assert [h.game for h in hits] == [100, 101, 102, 104]
 
 
@@ -131,3 +133,28 @@ def test_real_page_mostly_confident(real):
     _, pages, _ = real
     for r in pages.values():
         assert (r.classes >= 0).mean() > 0.9   # nieczytelne tylko pod odblaskiem/strzałkami
+
+
+def _fake_costs_lengths(n, rng):
+    """Jak model z hipotezami 5 i 6 cyfr: prawdziwa długość tania, druga droga."""
+    out = {}
+    for i in range(9):
+        s = str(n + i)
+        d = {}
+        for L in (5, 6):
+            cm = np.full((L, 10), 0.3, np.float32) + rng.random((L, 10)).astype(np.float32) * 0.02
+            if L == len(s):
+                for k, ch in enumerate(s):
+                    cm[k, int(ch)] = 0.05
+            else:
+                cm += 0.5          # zła długość: tusz poza oknem / puste pole
+            d[L] = cm
+        out[i] = d
+    return out
+
+
+def test_decode_five_digit_numbers_and_boundary():
+    rng = np.random.default_rng(3)
+    truth = [99950 + 9 * k for k in range(12)]      # przejście 99999 -> 100000 w środku stron
+    seq = [s[0] for s in D.decode_sequence([_fake_costs_lengths(n, rng) for n in truth])]
+    assert seq == truth

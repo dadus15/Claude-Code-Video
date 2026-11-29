@@ -637,5 +637,8 @@
  "change_threshold": 0.05,
  "min_page_samples": 2,
  "min_inliers": 20,
- "number_digits": 6
+ "number_lengths": [
+  5,
+  6
+ ]
 }

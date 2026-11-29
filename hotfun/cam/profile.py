@@ -25,6 +25,7 @@ class Profile:
     change_threshold: float
     min_page_samples: int
     min_inliers: int
+    number_lengths: tuple = (5, 6)   # dopuszczalne liczby cyfr numeru gry
     raw: dict = field(default_factory=dict)
 
     @classmethod
@@ -40,7 +41,7 @@ class Profile:
         return cls(root, ref, H, tuple(d["canvas"]), np.array(d["cells"], np.float32),
                    np.array(d["numbers"], np.float32), int(d["cell_size"]), tuple(d["number_size"]),
                    float(d["sample_fps"]), float(d["change_threshold"]), int(d["min_page_samples"]),
-                   int(d["min_inliers"]), d)
+                   int(d["min_inliers"]), tuple(d.get("number_lengths", (5, 6))), d)
 
     def model_path(self, name: str) -> Path:
         return self.root / name

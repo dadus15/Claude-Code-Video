@@ -8,7 +8,7 @@
 > | Temat | Decyzja |
 > |---|---|
 > | Lokalizacja | **numer gry spod układu** + czas w wideo (+ numer klatki) |
-> | Zapytanie | **15 kodów figur wpisanych tekstem** (np. `S2PZZ 2P713 A3WPP`) |
+> | Zapytanie | **15 kodów figur wpisanych tekstem** (np. `S2PZZ 2PR13 A3WPP`) |
 > | Wyniki | **ranking podobieństwa**: 15/15, potem 1, 2, 3 niezgodne figury |
 > | Materiał 20 GB | jeden długi film, nagrany tak samo |
 >

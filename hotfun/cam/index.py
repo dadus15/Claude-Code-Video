@@ -15,7 +15,7 @@ import cv2
 import numpy as np
 
 from ..video import probe
-from .digits import DigitModel, decode_sequence, digit_variants
+from .digits import DigitModel, decode_sequence, number_costs
 from .pages import PageExtractor
 from .profile import Profile
 from .symbols import CODES, UNKNOWN, SymbolModel, cell_feature, codes_to_text
@@ -45,9 +45,9 @@ def analyze_page(prof: Profile, sym: SymbolModel, dig: DigitModel, page) -> Page
     vmask = cv2.merge([page.valid] * 3)
     for i, (c, m) in enumerate(zip(prof.number_crops(page.image), prof.number_crops(vmask))):
         if m.size and (m[..., 0] > 0).mean() > 0.95:
-            v = digit_variants(c, dig.n_digits)
-            if v is not None:
-                costs[i] = dig.cost(v)
+            nc = number_costs(dig, c, prof.number_lengths)
+            if nc:
+                costs[i] = nc
     return PageResult(page.t_start, page.t_end, page.n_frames, page.inliers, cls, conf, costs)
 
 
@@ -69,11 +69,37 @@ def _segment(path: str, profile_dir: str, start: float, duration: float, keep_un
 
 SCHEMA = """
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
-CREATE TABLE pages(id INTEGER PRIMARY KEY, t_start REAL, t_end REAL, frame INTEGER, base INTEGER,
-                   digit_cost REAL, n_frames INTEGER, inliers INTEGER, codes TEXT);
-CREATE TABLE games(game INTEGER PRIMARY KEY, codes TEXT, conf TEXT, page INTEGER, position INTEGER,
-                   t_start REAL, t_end REAL, frame INTEGER, n_obs INTEGER, digit_cost REAL);
+CREATE TABLE videos(id INTEGER PRIMARY KEY, path TEXT UNIQUE, name TEXT, duration REAL, fps REAL,
+                    n_pages INTEGER, n_games INTEGER, game_min INTEGER, game_max INTEGER,
+                    indexed_at TEXT, index_seconds REAL);
+CREATE TABLE pages(id INTEGER PRIMARY KEY, video_id INTEGER, t_start REAL, t_end REAL, frame INTEGER,
+                   base INTEGER, digit_cost REAL, n_frames INTEGER, inliers INTEGER, codes TEXT);
+CREATE TABLE games(game INTEGER PRIMARY KEY, codes TEXT, conf TEXT, video_id INTEGER, page INTEGER,
+                   position INTEGER, t_start REAL, t_end REAL, frame INTEGER, n_obs INTEGER, digit_cost REAL);
+CREATE INDEX games_codes ON games(codes);
 """
+LUT = {c: k for k, c in enumerate(CODES)}
+
+
+def _decode_row(codes: str, conf: str) -> tuple[np.ndarray, np.ndarray]:
+    cls = np.array([LUT.get(ch, UNKNOWN) for ch in codes], np.int32)
+    cf = np.array([float(x) for x in conf.split(",")], np.float32) if conf else np.zeros(15, np.float32)
+    return cls, cf
+
+
+def open_db(db_path: str | Path, new: bool = False) -> sqlite3.Connection:
+    """Otwiera wspólną bazę gier (tworzy, jeśli nie istnieje)."""
+    db_path = Path(db_path)
+    if new and db_path.exists():
+        db_path.unlink()
+    exists = db_path.exists()
+    db = sqlite3.connect(str(db_path))
+    if not exists:
+        db.executescript(SCHEMA)
+    elif not db.execute("SELECT name FROM sqlite_master WHERE name='videos'").fetchone():
+        db.close()
+        raise RuntimeError(f"{db_path} ma stary format. Utwórz nową bazę (--nowa) albo podaj inny plik --db.")
+    return db
 
 
 def merge_observations(obs: list[tuple[np.ndarray, np.ndarray]]) -> tuple[np.ndarray, np.ndarray]:
@@ -121,7 +147,7 @@ def index_video(path: str, profile_dir: str, db_path: str | Path, workers: int |
 
     # numery gier: dekodowanie całej sekwencji stron naraz
     dig = DigitModel.load(prof.model_path("digits.npz"))
-    seq = decode_sequence([p.digit_costs for p in pages], dig.n_digits)
+    seq = decode_sequence([p.digit_costs for p in pages], max(prof.number_lengths))
 
     games: dict[int, dict] = {}
     for pid, (p, (base, cost)) in enumerate(zip(pages, seq), 1):
@@ -134,31 +160,50 @@ def index_video(path: str, profile_dir: str, db_path: str | Path, workers: int |
                 g["first"] = (pid, i + 1, p.t_start, p.t_end)
                 g["cost"] = cost
 
-    db_path = Path(db_path)
-    if db_path.exists():
-        db_path.unlink()
-    db = sqlite3.connect(str(db_path))
-    db.executescript(SCHEMA)
-    db.executemany("INSERT INTO pages VALUES(?,?,?,?,?,?,?,?,?)", [
-        (pid, p.t_start, p.t_end, int(round(p.t_start * info.fps)), b, float(c), p.n_frames, p.inliers,
+    db = open_db(db_path)
+    vpath = str(Path(path).resolve())
+    old = db.execute("SELECT id FROM videos WHERE path=?", (vpath,)).fetchone()
+    if old:   # ponowne indeksowanie tego samego pliku: usuń jego strony (gry zostaną nadpisane/scalone)
+        db.execute("DELETE FROM pages WHERE video_id=?", (old[0],))
+        db.execute("DELETE FROM games WHERE video_id=?", (old[0],))
+        db.execute("DELETE FROM videos WHERE id=?", (old[0],))
+    gmin = min(games) if games else None
+    gmax = max(games) if games else None
+    cur = db.execute("INSERT INTO videos(path, name, duration, fps, n_pages, n_games, game_min, game_max, "
+                     "indexed_at, index_seconds) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                     (vpath, Path(path).name, info.duration, info.fps, len(pages), len(games), gmin, gmax,
+                      datetime.now().isoformat(timespec="seconds"), round(time.time() - t0, 1)))
+    vid = cur.lastrowid
+    pid0 = (db.execute("SELECT MAX(id) FROM pages").fetchone()[0] or 0)
+    db.executemany("INSERT INTO pages VALUES(?,?,?,?,?,?,?,?,?,?)", [
+        (pid0 + pid, vid, p.t_start, p.t_end, int(round(p.t_start * info.fps)), b, float(c), p.n_frames, p.inliers,
          "|".join(codes_to_text(p.classes[i]) for i in range(9)))
         for pid, (p, (b, c)) in enumerate(zip(pages, seq), 1)])
-    rows = []
+    merged = 0
     for gnum, g in sorted(games.items()):
-        cls, conf = merge_observations(g["obs"])
+        obs = list(g["obs"])
+        prev = db.execute("SELECT codes, conf, n_obs, digit_cost FROM games WHERE game=?", (gnum,)).fetchone()
         pid, pos, ts, te = g["first"]
-        rows.append((gnum, codes_to_text(cls), ",".join(f"{c:.2f}" for c in conf), pid, pos, ts, te,
-                     int(round(ts * info.fps)), len(g["obs"]), float(g["cost"])))
-    db.executemany("INSERT INTO games VALUES(?,?,?,?,?,?,?,?,?,?)", rows)
-    stats = {"mode": "camera", "video": str(Path(path).resolve()), "duration": info.duration, "fps": info.fps,
-             "profile": str(Path(profile_dir).resolve()), "n_pages": len(pages), "n_games": len(rows),
-             "game_min": min(games) if games else None, "game_max": max(games) if games else None,
-             "indexed_at": datetime.now().isoformat(timespec="seconds"), "index_seconds": round(time.time() - t0, 1)}
-    import json
-    db.executemany("INSERT INTO meta VALUES(?,?)", [(k, json.dumps(v)) for k, v in stats.items()])
+        loc = (vid, pid0 + pid, pos, ts, te, int(round(ts * info.fps)), float(g["cost"]))
+        n_obs = len(obs)
+        if prev:   # ta sama gra w innym pliku: scal figury, zostaw lepiej odczytaną lokalizację
+            merged += 1
+            obs.append(_decode_row(prev[0], prev[1]))
+            n_obs += prev[2]
+            if prev[3] <= g["cost"]:
+                loc = db.execute("SELECT video_id, page, position, t_start, t_end, frame, digit_cost FROM games "
+                                 "WHERE game=?", (gnum,)).fetchone()
+        cls, conf = merge_observations(obs)
+        db.execute("INSERT OR REPLACE INTO games VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                   (gnum, codes_to_text(cls), ",".join(f"{c:.2f}" for c in conf), loc[0], loc[1], loc[2],
+                    loc[3], loc[4], loc[5], n_obs, loc[6]))
     db.commit()
+    total = db.execute("SELECT COUNT(*), COUNT(DISTINCT video_id) FROM games").fetchone()
     db.close()
-    return stats
+    return {"mode": "camera", "video": vpath, "duration": info.duration, "fps": info.fps,
+            "n_pages": len(pages), "n_games": len(games), "game_min": gmin, "game_max": gmax,
+            "merged_with_existing": merged, "db_games_total": total[0], "db_videos": total[1],
+            "index_seconds": round(time.time() - t0, 1)}
 
 
 # ----------------------------------------------------------------------------- wyszukiwanie
@@ -166,6 +211,7 @@ def index_video(path: str, profile_dir: str, db_path: str | Path, workers: int |
 class GameHit:
     game: int
     codes: str
+    video: str
     matches: int
     mismatches: int
     unknown: int
@@ -180,12 +226,12 @@ def search(db_path: str | Path, query: np.ndarray, limit: int = 20, max_mismatch
     """Ranking gier: najpierw najmniej niezgodnych figur, potem najwięcej zgodnych.
     Figura nieczytelna w nagraniu (?) ani w zapytaniu (?) nie liczy się jako niezgodna."""
     db = sqlite3.connect(str(db_path))
-    rows = db.execute("SELECT game, codes, page, position, t_start, frame, n_obs FROM games").fetchall()
+    rows = db.execute("SELECT g.game, g.codes, g.page, g.position, g.t_start, g.frame, g.n_obs, v.name "
+                      "FROM games g LEFT JOIN videos v ON v.id = g.video_id").fetchall()
     db.close()
     if not rows:
         return []
-    lut = {c: k for k, c in enumerate(CODES)}
-    arr = np.array([[lut.get(ch, UNKNOWN) for ch in r[1]] for r in rows], np.int32)
+    arr = np.array([[LUT.get(ch, UNKNOWN) for ch in r[1]] for r in rows], np.int32)
     q = np.asarray(query, np.int32)[None, :]
     known = (arr >= 0) & (q >= 0)
     match = ((arr == q) & known).sum(1)
@@ -197,13 +243,23 @@ def search(db_path: str | Path, query: np.ndarray, limit: int = 20, max_mismatch
         if mism[k] > max_mismatches or len(hits) >= limit:
             break
         r = rows[k]
-        hits.append(GameHit(r[0], r[1], int(match[k]), int(mism[k]), int(unk[k]), r[2], r[3], r[4], r[5], r[6]))
+        hits.append(GameHit(r[0], r[1], r[7] or "", int(match[k]), int(mism[k]), int(unk[k]), r[2], r[3], r[4],
+                            r[5], r[6]))
     return hits
 
 
 def game_info(db_path: str | Path, game: int) -> tuple | None:
+    """(gra, kody, strona, pozycja, t_start, t_end, klatka, n_obs, koszt cyfr, ścieżka wideo, nazwa wideo)."""
     db = sqlite3.connect(str(db_path))
-    r = db.execute("SELECT game, codes, page, position, t_start, t_end, frame, n_obs, digit_cost FROM games WHERE game=?",
+    r = db.execute("SELECT g.game, g.codes, g.page, g.position, g.t_start, g.t_end, g.frame, g.n_obs, g.digit_cost, "
+                   "v.path, v.name FROM games g LEFT JOIN videos v ON v.id = g.video_id WHERE g.game=?",
                    (game,)).fetchone()
+    db.close()
+    return r
+
+
+def list_videos(db_path: str | Path) -> list[tuple]:
+    db = sqlite3.connect(str(db_path))
+    r = db.execute("SELECT name, game_min, game_max, n_games, duration, indexed_at FROM videos ORDER BY game_min").fetchall()
     db.close()
     return r

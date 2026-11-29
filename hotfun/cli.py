@@ -253,15 +253,37 @@ def _cam_progress(done: int, total: int, elapsed: float) -> None:
 
 
 def cmd_cam_index(a) -> int:
-    from .cam.index import index_video
-    db = a.db or str(Path(a.video).with_suffix(".gry.db"))
-    info = probe(a.video)
-    print(f"Wideo: {a.video}  {info.width}x{info.height}  {info.fps:g} kl/s  długość {fmt_time(info.duration)}")
-    print(f"Profil automatu: {a.profile}   indeks: {db}")
-    st = index_video(a.video, a.profile, db, workers=a.workers, segment_s=a.segment, pages_dir=a.save_pages,
-                     progress=_cam_progress)
-    print(f"Gotowe w {fmt_time(st['index_seconds'])}: stron {st['n_pages']}, gier {st['n_games']} "
-          f"(numery {st['game_min']}–{st['game_max']}).")
+    from .cam.index import index_video, open_db
+    db = a.db
+    if a.nowa:
+        open_db(db, new=True).close()
+    for n, video in enumerate(a.video, 1):
+        info = probe(video)
+        print(f"[{n}/{len(a.video)}] {video}  {info.width}x{info.height}  {info.fps:g} kl/s  "
+              f"długość {fmt_time(info.duration)}  -> baza {db}")
+        st = index_video(video, a.profile, db, workers=a.workers, segment_s=a.segment, pages_dir=a.save_pages,
+                         progress=_cam_progress)
+        print(f"   gotowe w {fmt_time(st['index_seconds'])}: stron {st['n_pages']}, gier {st['n_games']} "
+              f"(numery {st['game_min']}–{st['game_max']})"
+              + (f", wspólnych z innymi plikami {st['merged_with_existing']}" if st["merged_with_existing"] else ""))
+    _print_files(db)
+    return 0
+
+
+def _print_files(db) -> None:
+    from .cam.index import list_videos
+    import sqlite3
+    vids = list_videos(db)
+    con = sqlite3.connect(str(db))
+    tot = con.execute("SELECT COUNT(*) FROM games").fetchone()[0]
+    con.close()
+    print(f"\nBaza {db}: plików {len(vids)}, różnych gier łącznie {tot}")
+    for name, gmin, gmax, ng, dur, when in vids:
+        print(f"   {gmin}–{gmax}  gier {ng:6d}  {fmt_time(dur)}  {name}")
+
+
+def cmd_cam_files(a) -> int:
+    _print_files(a.db)
     return 0
 
 
@@ -287,18 +309,20 @@ def cmd_cam_search(a) -> int:
     print(f"\nIdentycznych (0 niezgodnych figur): {len(exact)}.  Wyników w rankingu: {len(hits)}"
           f" (do {a.max_niezgodnych} niezgodnych).")
     if hits:
-        print(f"{'nr gry':>8} {'zgodne':>6} {'niezgodne':>9} {'nieczyt.':>8} {'czas w wideo':>13} {'klatka':>8}  układ (rozpoznany)")
+        print(f"{'nr gry':>8} {'zgodne':>6} {'niezgodne':>9} {'nieczyt.':>8} {'czas w wideo':>13} {'klatka':>8}  "
+              f"{'układ (rozpoznany)':19} plik")
         for h in hits:
             print(f"{h.game:8d} {h.matches:4d}/15 {h.mismatches:9d} {h.unknown:8d} {fmt_time(h.t_start):>13} {h.frame:8d}  "
-                  f"{h.codes[:5]} {h.codes[5:10]} {h.codes[10:]}")
+                  f"{h.codes[:5]} {h.codes[5:10]} {h.codes[10:]}  {h.video}")
         print("\n[?] = figura nieczytelna w nagraniu (odblask/strzałka), nie liczy się jako niezgodna.")
         print("Szczegóły gry:  python -m hotfun cam-game --db ... --game NUMER --video PLIK")
     if a.csv:
         with open(a.csv, "w", newline="", encoding="utf-8-sig") as f:
             w = csv.writer(f, delimiter=";")
-            w.writerow(["nr_gry", "zgodne", "niezgodne", "nieczytelne", "czas", "sekunda", "klatka", "uklad"])
+            w.writerow(["nr_gry", "zgodne", "niezgodne", "nieczytelne", "plik", "czas", "sekunda", "klatka", "uklad"])
             for h in hits:
-                w.writerow([h.game, h.matches, h.mismatches, h.unknown, fmt_time(h.t_start), round(h.t_start, 3), h.frame, h.codes])
+                w.writerow([h.game, h.matches, h.mismatches, h.unknown, h.video, fmt_time(h.t_start), round(h.t_start, 3),
+                            h.frame, h.codes])
         print(f"Zapisano CSV: {a.csv}")
     return 0 if exact else 1
 
@@ -309,15 +333,16 @@ def cmd_cam_game(a) -> int:
     if not r:
         print(f"Brak gry {a.game} w indeksie.", file=sys.stderr)
         return 1
-    game, codes, page, pos, ts, te, frame, n_obs, dcost = r
-    print(f"Gra {game}: strona {page}, pozycja {pos} (1-9), wideo {fmt_time(ts)}–{fmt_time(te)}, klatka {frame}, "
+    game, codes, page, pos, ts, te, frame, n_obs, dcost, vpath, vname = r
+    print(f"Gra {game}: plik {vname}, pozycja {pos} (1-9), wideo {fmt_time(ts)}–{fmt_time(te)}, klatka {frame}, "
           f"widziana {n_obs}x")
     _print_grid(codes)
+    if not a.video and a.out and vpath and Path(vpath).exists():
+        a.video = vpath
     if a.video:
         from .cam.align import Aligner
         from .cam.profile import Profile
-        meta = dict(sqlite3_meta(a.db))
-        prof = Profile.load(json.loads(meta["profile"]) if not a.profile else a.profile)
+        prof = Profile.load(a.profile or "profiles/hotfun")
         img = read_frame(a.video, (ts + te) / 2)
         al = Aligner(prof)
         H, inl = al.align(img)
@@ -440,9 +465,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp.set_defaults(func=cmd_split)
 
     ci = sub.add_parser("cam-index", help="[telefon] zindeksuj nagranie automatu: numery gier + figury")
-    ci.add_argument("video")
+    ci.add_argument("video", nargs="+", help="jeden lub wiele plików wideo (każdy to inny zakres gier)")
     ci.add_argument("--profile", default="profiles/hotfun", help="folder profilu automatu")
-    ci.add_argument("--db", help="plik indeksu (domyślnie <wideo>.gry.db)")
+    ci.add_argument("--db", default="gry.db", help="wspólna baza gier (pliki są do niej dopisywane)")
+    ci.add_argument("--nowa", action="store_true", help="zacznij bazę od zera")
     ci.add_argument("--workers", type=int, help="liczba procesów (domyślnie rdzenie-1)")
     ci.add_argument("--segment", type=float, default=120.0, help="długość odcinka na proces [s]")
     ci.add_argument("--save-pages", help="zapisz wyprostowane obrazy stron do folderu (kontrola)")
@@ -450,7 +476,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     cs = sub.add_parser("cam-search", help="[telefon] znajdź układ wpisany kodami figur")
     cs.add_argument("--db", required=True)
-    cs.add_argument("--uklad", required=True, help="15 kodów, np. 'S2PZZ 2P713 A3WPP' (patrz: legend)")
+    cs.add_argument("--uklad", required=True, help="15 kodów, np. 'S2PZZ 2PR13 A3WPP' (patrz: legend)")
     cs.add_argument("--limit", type=int, default=20)
     cs.add_argument("--max-niezgodnych", type=int, default=3, help="pokaż wyniki z maks. tyloma niezgodnymi figurami")
     cs.add_argument("--csv", help="zapisz wyniki do CSV")
@@ -459,10 +485,14 @@ def build_parser() -> argparse.ArgumentParser:
     cg = sub.add_parser("cam-game", help="[telefon] pokaż grę o danym numerze (+ podgląd klatki)")
     cg.add_argument("--db", required=True)
     cg.add_argument("--game", type=int, required=True)
-    cg.add_argument("--video", help="plik wideo, by zapisać podgląd klatki z zaznaczonym układem")
+    cg.add_argument("--video", help="plik wideo (domyślnie ten zapisany w bazie), by zapisać podgląd")
     cg.add_argument("--profile", help="folder profilu (domyślnie z indeksu)")
     cg.add_argument("--out", help="plik podglądu (domyślnie gra_<nr>.png)")
     cg.set_defaults(func=cmd_cam_game)
+
+    cf = sub.add_parser("cam-pliki", help="[telefon] jakie pliki i zakresy numerów są w bazie")
+    cf.add_argument("--db", default="gry.db")
+    cf.set_defaults(func=cmd_cam_files)
 
     lg = sub.add_parser("legend", help="[telefon] kody figur do wpisywania")
     lg.add_argument("--profile", default="profiles/hotfun")

@@ -11,7 +11,7 @@ import numpy as np
 SYMBOLS = {
     "W": "wiśnie", "C": "cytryna", "P": "pomarańcza", "S": "śliwka", "A": "arbuz",
     "Z": "zielony owoc", "D": "dzwonek", "1": "BAR", "2": "BAR BAR", "3": "BAR BAR BAR",
-    "J": "joker (kolorowy)", "7": "czerwony symbol w złotym kole",
+    "J": "joker (kolorowy)", "R": "robak",
 }
 CODES = list(SYMBOLS)            # indeks klasy = pozycja na liście
 UNKNOWN = -1

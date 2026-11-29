@@ -14,6 +14,8 @@ import numpy as np
 SLOT_W, SLOT_H = 14, 20
 SKEW = 0.22          # pochylenie kursywy (tan kąta)
 TEXT_W = 89          # szerokość 6-cyfrowego numeru na płótnie kanonicznym [px]
+DIGIT_W = TEXT_W / 6 # szerokość jednej cyfry
+OUTSIDE_PENALTY = 4.0  # kara (na cyfrę) za "tusz" poza oknem tekstu -> zła liczba cyfr
 SHIFTS = (-1, 0, 1)  # drobne przesunięcia każdej cyfry
 
 
@@ -35,9 +37,14 @@ def _norm(v: np.ndarray) -> np.ndarray:
     return v / (np.linalg.norm(v) + 1e-6)
 
 
-def digit_variants(crop: np.ndarray, n_digits: int = 6, text_w: int = TEXT_W,
-                   shifts=SHIFTS) -> np.ndarray | None:
-    """(n_digits, len(shifts), D) cechy cyfr w kilku przesunięciach albo None (brak tekstu)."""
+def digit_variants(crop: np.ndarray, n_digits: int = 6, text_w: int | None = None,
+                   shifts=SHIFTS, return_outside: bool = False):
+    """(n_digits, len(shifts), D) cechy cyfr w kilku przesunięciach albo None (brak tekstu).
+
+    Z `return_outside=True` zwraca też, jaka część "tuszu" leży poza oknem tekstu
+    (duża wartość = numer ma więcej cyfr niż `n_digits`)."""
+    if text_w is None:
+        text_w = int(round(DIGIT_W * n_digits))
     if crop is None or crop.size == 0 or crop.shape[1] < text_w:
         return None
     w = deskew(whiteness(crop))
@@ -59,6 +66,10 @@ def digit_variants(crop: np.ndarray, n_digits: int = 6, text_w: int = TEXT_W,
             b0 = int(min(w.shape[1], np.ceil(a + step)))
             sl = w[y0:y1, a0:max(b0, a0 + 1)]
             out[i, j] = _norm(cv2.resize(sl, (SLOT_W, SLOT_H), interpolation=cv2.INTER_AREA).reshape(-1))
+    if return_outside:
+        ink = np.clip(cp - np.percentile(cp, 20), 0, None)
+        inside = ink[max(0, x0 - 2):x0 + text_w + 2].sum()
+        return out, float(1.0 - inside / (ink.sum() + 1e-6))
     return out
 
 
@@ -129,77 +140,76 @@ class PageNumber:
     n_visible: int
 
 
-def decode_page(model: DigitModel, crops: list[np.ndarray], hints: list[int] = ()) -> PageNumber:
-    """Wybiera N (numer pozycji 1) najlepiej pasujące do wszystkich widocznych cyfr."""
-    nd = model.n_digits
-    costs = {}
-    for i, c in enumerate(crops):
-        s = digit_variants(c, nd)
-        if s is not None:
-            costs[i] = model.cost(s)
+def decode_page(model: DigitModel, crops: list[np.ndarray], lengths=(5, 6)) -> PageNumber:
+    """Numer pozycji 1 jednej strony (bez kontekstu sąsiednich stron)."""
+    costs = page_costs(model, crops, lengths)
     if not costs:
         return PageNumber(None, 9.9, 0.0, 0)
-    cands = set(h for h in hints if h and h > 0)
-    for i, cm in costs.items():
-        best = cm.argmin(1)
-        val = int("".join(map(str, best)))
-        cands.add(val - i)
-        # warianty z drugą najlepszą cyfrą na jednej pozycji
-        second = np.argsort(cm, 1)[:, 1]
-        for k in range(nd):
-            alt = best.copy()
-            alt[k] = second[k]
-            cands.add(int("".join(map(str, alt))) - i)
-    scored = []
-    for n in cands:
-        if n < 0:
-            continue
-        tot = 0.0
-        for i, cm in costs.items():
-            ds = digits_of(n + i, nd)
-            if len(str(n + i)) > nd:
-                tot += 99
-            tot += float(sum(cm[k, ds[k]] for k in range(nd)))
-        scored.append((tot / (len(costs) * nd), n))
-    scored.sort()
-    best_cost, best_n = scored[0]
-    margin = (scored[1][0] - best_cost) if len(scored) > 1 else 1.0
-    return PageNumber(best_n, best_cost, margin, len(costs))
+    n, c = decode_sequence([costs], max(lengths))[0]
+    return PageNumber(n, c, 0.0, len(costs))
 
 
 # ----------------------------------------------------------------------------- sekwencja stron
-def page_costs(model: DigitModel, crops: list[np.ndarray | None]) -> dict[int, np.ndarray]:
-    """{pozycja 0..8: (n_digits, 10) koszty} dla widocznych numerów strony."""
+def number_costs(model: DigitModel, crop: np.ndarray | None,
+                 lengths=(5, 6)) -> dict[int, np.ndarray]:
+    """{liczba cyfr: (L, 10) koszty} dla jednego wycinka numeru."""
     out = {}
-    for i, c in enumerate(crops):
-        v = digit_variants(c, model.n_digits) if c is not None else None
-        if v is not None:
-            out[i] = model.cost(v)
+    if crop is None:
+        return out
+    for L in lengths:
+        r = digit_variants(crop, L, return_outside=True)
+        if r is None:
+            continue
+        v, outside = r
+        out[L] = model.cost(v) + OUTSIDE_PENALTY * outside
     return out
 
 
-def emission(costs: dict[int, np.ndarray], n: int, n_digits: int) -> float:
-    """Średni koszt cyfry, gdy pozycja 1 strony ma numer n."""
-    if n < 0 or len(str(n + 8)) > n_digits:
+def page_costs(model: DigitModel, crops: list[np.ndarray | None], lengths=(5, 6)) -> dict[int, dict]:
+    """{pozycja 0..8: {liczba cyfr: (L, 10) koszty}} dla widocznych numerów strony."""
+    out = {}
+    for i, c in enumerate(crops):
+        nc = number_costs(model, c, lengths)
+        if nc:
+            out[i] = nc
+    return out
+
+
+def _by_len(cm) -> dict[int, np.ndarray]:
+    """Zgodność wstecz: pojedyncza macierz (L, 10) = numer o L cyfrach."""
+    return cm if isinstance(cm, dict) else {cm.shape[0]: cm}
+
+
+def emission(costs: dict, n: int, n_digits: int = 6) -> float:
+    """Średni koszt cyfry, gdy pozycja 1 strony ma numer n (n_digits = maks. liczba cyfr)."""
+    if n < 1 or len(str(n + 8)) > n_digits:
         return 9.0
-    tot = 0.0
+    tot, cnt = 0.0, 0
     for i, cm in costs.items():
-        for k, d in enumerate(digits_of(n + i, n_digits)):
-            tot += float(cm[k, d])
-    return tot / (n_digits * len(costs))
+        cm = _by_len(cm)
+        s = str(n + i)
+        L = len(s)
+        if L not in cm:
+            tot += 2.0 * L
+        else:
+            m = cm[L]
+            tot += float(sum(m[k, int(ch)] for k, ch in enumerate(s)))
+        cnt += L
+    return tot / max(cnt, 1)
 
 
-def _evidence_candidates(costs: dict[int, np.ndarray], n_digits: int, top: int) -> list[int]:
+def _evidence_candidates(costs: dict, n_digits: int, top: int) -> list[int]:
     cands = set()
     for i, cm in costs.items():
-        b = cm.argmin(1)
-        cands.add(int("".join(map(str, b))) - i)
-        sec = np.argsort(cm, 1)[:, 1]
-        for k in range(n_digits):
-            a = b.copy()
-            a[k] = sec[k]
-            cands.add(int("".join(map(str, a))) - i)
-    sc = sorted((emission(costs, n, n_digits), n) for n in cands)
+        for L, m in _by_len(cm).items():
+            b = m.argmin(1)
+            cands.add(int("".join(map(str, b))) - i)
+            sec = np.argsort(m, 1)[:, 1]
+            for k in range(L):
+                a = b.copy()
+                a[k] = sec[k]
+                cands.add(int("".join(map(str, a))) - i)
+    sc = sorted((emission(costs, n, n_digits), n) for n in cands if n >= 1)
     return [n for _, n in sc[:top]]
 
 
