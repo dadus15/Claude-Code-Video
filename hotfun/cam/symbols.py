@@ -32,6 +32,27 @@ def cell_feature(crop: np.ndarray) -> np.ndarray:
     return np.concatenate([small, 1.5 * hh, 0.8 * vh]).astype(np.float32)
 
 
+def cell_features(crops: np.ndarray) -> np.ndarray:
+    """Wsadowa wersja `cell_feature` dla (N, S, S, 3) -> (N, D); wynik taki sam, ~kilka razy szybciej."""
+    c = np.ascontiguousarray(crops[:, 4:-4, 4:-4])
+    n, h, w, _ = c.shape
+    tall = c.reshape(n * h, w, 3)
+    lab = cv2.cvtColor(tall, cv2.COLOR_BGR2LAB).reshape(n, h, w, 3).astype(np.float32)
+    small = np.stack([cv2.resize(lab[i], (10, 10), interpolation=cv2.INTER_AREA) for i in range(n)])
+    small = small.reshape(n, -1) / 255.0
+    hsv = cv2.cvtColor(tall, cv2.COLOR_BGR2HSV).reshape(n, h * w, 3)
+    hh = hsv[..., 0].astype(np.int64)
+    s_ = hsv[..., 1] / 255.0
+    v = hsv[..., 2] / 255.0
+    wgt = s_ * v
+    hb = (hh * 18 // 180).clip(0, 17) + 18 * np.arange(n)[:, None]
+    hist = np.bincount(hb.ravel(), weights=wgt.ravel(), minlength=18 * n).reshape(n, 18)
+    hist = hist / (wgt.sum(1, keepdims=True) + 1e-6)
+    vb = np.minimum((v * 8).astype(np.int64), 7) + 8 * np.arange(n)[:, None]
+    vh = np.bincount(vb.ravel(), minlength=8 * n).reshape(n, 8) / (h * w)
+    return np.concatenate([small, 1.5 * hist, 0.8 * vh], axis=1).astype(np.float32)
+
+
 @dataclass
 class SymbolModel:
     centroids: np.ndarray    # (K, D)
@@ -65,7 +86,9 @@ class SymbolModel:
 
     def predict(self, feats: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Zwraca (klasa, pewność 0..1). Klasa -1 = nieczytelne (odblask, zasłonięte)."""
-        d = ((feats[:, None, :] - self.centroids[None]) ** 2).sum(2)
+        c = self.centroids
+        d = (feats ** 2).sum(1)[:, None] + (c ** 2).sum(1)[None] - 2.0 * feats @ c.T
+        d = np.maximum(d, 0)
         classes = sorted(set(self.labels.tolist()))
         per = np.stack([d[:, self.labels == k].min(1) for k in classes], 1)
         order = np.argsort(per, 1)

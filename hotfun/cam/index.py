@@ -18,7 +18,7 @@ from ..video import probe
 from .digits import DigitModel, decode_sequence, number_costs
 from .pages import PageExtractor
 from .profile import Profile
-from .symbols import CODES, UNKNOWN, SymbolModel, cell_feature, codes_to_text
+from .symbols import CODES, UNKNOWN, SymbolModel, cell_features, codes_to_text
 
 MIN_CONF = 0.08   # poniżej tej pewności figura jest traktowana jako nieczytelna
 
@@ -37,7 +37,7 @@ class PageResult:
 def analyze_page(prof: Profile, sym: SymbolModel, dig: DigitModel, page) -> PageResult:
     crops = prof.cell_crops(page.image)
     valid = prof.cell_valid(page.valid)
-    feats = np.array([cell_feature(crops[i, j]) for i in range(9) for j in range(15)])
+    feats = cell_features(crops.reshape(-1, *crops.shape[2:]))
     cls, conf = sym.predict(feats)
     cls, conf = cls.reshape(9, 15), conf.reshape(9, 15)
     cls = np.where(valid & (conf >= MIN_CONF), cls, UNKNOWN)
@@ -53,11 +53,14 @@ def analyze_page(prof: Profile, sym: SymbolModel, dig: DigitModel, page) -> Page
 
 def _segment(path: str, profile_dir: str, start: float, duration: float, keep_until: float,
              pages_dir: str | None) -> list[PageResult]:
+    cv2.setNumThreads(1)          # jeden wątek na proces: procesów jest tyle, ile rdzeni
     prof = Profile.load(profile_dir)
     sym = SymbolModel.load(prof.model_path("symbols.npz"))
     dig = DigitModel.load(prof.model_path("digits.npz"))
     out = []
-    for page in PageExtractor(prof).iter_pages(path, start, duration):
+    ex = PageExtractor(prof)
+    ex.decoder_threads = 1
+    for page in ex.iter_pages(path, start, duration):
         if page.t_start >= keep_until:     # strona zaczyna się w zakładce: należy do następnego odcinka
             break
         out.append(analyze_page(prof, sym, dig, page))
@@ -122,7 +125,11 @@ def index_video(path: str, profile_dir: str, db_path: str | Path, workers: int |
                 progress: Callable[[int, int, float], None] | None = None) -> dict:
     info = probe(path)
     prof = Profile.load(profile_dir)
-    workers = workers or max(1, (os.cpu_count() or 2) - 1)
+    workers = workers or max(1, os.cpu_count() or 2)
+    # jeden wątek obliczeń na proces (procesów jest tyle, ile rdzeni); inaczej biblioteki
+    # numeryczne (OpenBLAS/MKL) uruchamiają własne wątki i procesy wzajemnie się zagłuszają
+    for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+        os.environ[var] = "1"
     if pages_dir:
         os.makedirs(pages_dir, exist_ok=True)
     overlap = 3.0

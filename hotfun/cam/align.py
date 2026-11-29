@@ -7,8 +7,39 @@ import numpy as np
 from .profile import Profile
 
 
+def static_mask(prof: Profile) -> np.ndarray:
+    """Maska płótna: ekran bez komórek z figurami i bez numerów (te zmieniają się co stronę)."""
+    cw, ch = prof.canvas
+    m = np.full((ch, cw), 255, np.uint8)
+    s = int(prof.cell_size * 0.75)
+    for x, y in prof.cells.reshape(-1, 2):
+        cv2.rectangle(m, (int(x - s), int(y - s)), (int(x + s), int(y + s)), 0, -1)
+    nw, nh = prof.number_size
+    for x, y in prof.numbers:
+        cv2.rectangle(m, (int(x - nw * 0.6), int(y - nh * 0.7)), (int(x + nw * 0.6), int(y + nh * 0.7)), 0, -1)
+    return m
+
+
+def plausible(H: np.ndarray | None, prof: Profile, frame_shape) -> bool:
+    """Czy homografia klatka -> płótno ma sens (ekran to wypukły czworokąt rozsądnej wielkości)."""
+    if H is None or not np.all(np.isfinite(H)) or abs(np.linalg.det(H)) < 1e-12:
+        return False
+    try:
+        Hinv = np.linalg.inv(H)
+    except np.linalg.LinAlgError:
+        return False
+    cw, ch = prof.canvas
+    q = cv2.perspectiveTransform(np.float32([[0, 0], [cw, 0], [cw, ch], [0, ch]]).reshape(-1, 1, 2), Hinv)
+    q = q.reshape(-1, 2)
+    if not np.all(np.isfinite(q)) or not cv2.isContourConvex(q.astype(np.float32)):
+        return False
+    area = cv2.contourArea(q.astype(np.float32))
+    fa = frame_shape[0] * frame_shape[1]
+    return 0.03 * fa < area < 4.0 * fa
+
+
 class Aligner:
-    def __init__(self, prof: Profile, n_features: int = 3000):
+    def __init__(self, prof: Profile, n_features: int = 3000, static_only: bool = False):
         self.prof = prof
         self.sift = cv2.SIFT_create(nfeatures=n_features)
         g = cv2.cvtColor(prof.reference, cv2.COLOR_BGR2GRAY)
@@ -17,24 +48,64 @@ class Aligner:
         poly = cv2.perspectiveTransform(poly, np.linalg.inv(prof.H_ref)).astype(np.int32)
         mask = np.zeros(g.shape, np.uint8)
         cv2.fillPoly(mask, [poly], 255)   # tylko płaszczyzna ekranu gry
+        if static_only:
+            # tylko STAŁE elementy ekranu: punkty na figurach wzorca nigdy nie pasują do innej strony
+            # (tam są inne figury) — to byłyby same fałszywe pary i zbędny koszt dopasowania
+            sm = cv2.warpPerspective(static_mask(prof), np.linalg.inv(prof.H_ref), (g.shape[1], g.shape[0]),
+                                     flags=cv2.INTER_NEAREST)
+            mask = cv2.bitwise_and(mask, sm)
         self.kr, self.dr = self.sift.detectAndCompute(g, mask)
         self.matcher = cv2.BFMatcher(cv2.NORM_L2)
 
-    def align(self, frame: np.ndarray) -> tuple[np.ndarray | None, int]:
-        """Homografia klatka -> płótno kanoniczne i liczba zgodnych punktów (inliers)."""
-        k, d = self.sift.detectAndCompute(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), None)
+    def align(self, frame: np.ndarray, guess: np.ndarray | None = None,
+              gray: np.ndarray | None = None) -> tuple[np.ndarray | None, int]:
+        """Homografia klatka -> płótno kanoniczne i liczba zgodnych punktów (inliers).
+
+        `guess` (przybliżona homografia, np. ze śledzenia) przyspiesza i uodparnia dopasowanie:
+        SIFT liczony jest tylko w obszarze ekranu automatu, a pary punktów niezgodne
+        z przewidywaniem są odrzucane przed RANSAC. Wynik ma pełną precyzję SIFT.
+        """
+        if gray is None:
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        ox = oy = 0
+        roi = gray
+        if guess is not None and not plausible(guess, self.prof, gray.shape):
+            guess = None
+        if guess is not None:
+            cw, ch = self.prof.canvas
+            poly = np.float32([[0, 0], [cw, 0], [cw, ch], [0, ch]]).reshape(-1, 1, 2)
+            q = cv2.perspectiveTransform(poly, np.linalg.inv(guess)).reshape(-1, 2)
+            m = 30
+            x0, y0 = np.floor(q.min(0)).astype(int) - m
+            x1, y1 = np.ceil(q.max(0)).astype(int) + m
+            x0, y0 = max(0, x0), max(0, y0)
+            x1, y1 = min(gray.shape[1], x1), min(gray.shape[0], y1)
+            if x1 - x0 > 50 and y1 - y0 > 50:
+                roi, ox, oy = gray[y0:y1, x0:x1], x0, y0
+        k, d = self.sift.detectAndCompute(roi, None)
         if d is None or len(k) < 20:
             return None, 0
         good = [p[0] for p in self.matcher.knnMatch(d, self.dr, k=2)
                 if len(p) == 2 and p[0].distance < 0.75 * p[1].distance]
         if len(good) < 12:
             return None, 0
-        src = np.float32([k[m.queryIdx].pt for m in good])
+        src = np.float32([k[m.queryIdx].pt for m in good]) + np.float32([ox, oy])
         dst = np.float32([self.kr[m.trainIdx].pt for m in good])
-        H, inl = cv2.findHomography(src, dst, cv2.RANSAC, 3.0)
+        if guess is not None:   # odrzuć pary sprzeczne z przewidywaniem (na płótnie > 25 px)
+            a = cv2.perspectiveTransform(src.reshape(-1, 1, 2), guess).reshape(-1, 2)
+            b = cv2.perspectiveTransform(dst.reshape(-1, 1, 2), self.prof.H_ref).reshape(-1, 2)
+            ok = np.linalg.norm(a - b, axis=1) < 25
+            if ok.sum() >= 12:
+                src, dst = src[ok], dst[ok]
+        if len(src) < 12:
+            return None, 0
+        H, inl = cv2.findHomography(src, dst, cv2.USAC_MAGSAC, 3.0, maxIters=5000, confidence=0.9999)
         if H is None:
             return None, 0
-        return self.prof.H_ref @ H, int(inl.sum())
+        Hc = self.prof.H_ref @ H
+        if not plausible(Hc, self.prof, gray.shape):
+            return None, 0
+        return Hc, int(inl.sum())
 
     def warp(self, frame: np.ndarray, H: np.ndarray) -> np.ndarray:
         return cv2.warpPerspective(frame, H, self.prof.canvas, flags=cv2.INTER_LINEAR)
@@ -42,3 +113,111 @@ class Aligner:
     def valid_mask(self, frame_shape, H: np.ndarray) -> np.ndarray:
         ones = np.full(frame_shape[:2], 255, np.uint8)
         return cv2.warpPerspective(ones, H, self.prof.canvas, flags=cv2.INTER_NEAREST)
+
+
+class Tracker:
+    """Tanie śledzenie ruchu kamery między klatkami (optical flow) na STAŁYCH elementach ekranu
+    (ramki układów, strzałki, przycisk, napisy). Precyzję daje kotwica: dopasowanie SIFT
+    (liczone raz na stronę), od której śledzenie liczy tylko względny ruch.
+    """
+
+    LK = dict(winSize=(15, 15), maxLevel=2, criteria=(cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 20, 0.03))
+
+    def __init__(self, al: Aligner, reanchor_every: int = 90, min_points: int = 20, target_points: int = 120):
+        self.al = al
+        self.reanchor_every = reanchor_every   # w próbkach (zabezpieczenie, gdy brak stron)
+        self.min_points = min_points
+        self.target_points = target_points
+        self.H: np.ndarray | None = None
+        self.H_a: np.ndarray | None = None
+        self.pts: np.ndarray | None = None      # punkty w bieżącej klatce
+        self.pts_a: np.ndarray | None = None    # te same punkty w klatce kotwicy
+        self.prev: np.ndarray | None = None
+        self.inliers = 0
+        self.since_anchor = 0
+        self.n_anchor = 0
+        self._static = self._static_mask()
+
+    def _static_mask(self) -> np.ndarray:
+        return static_mask(self.al.prof)
+
+    # --- kotwice ---
+    def anchor(self, frame: np.ndarray, gray: np.ndarray) -> bool:
+        """Pełne dopasowanie SIFT bieżącej klatki (z przewidywaniem, jeśli jest)."""
+        H, inl = self.al.align(frame, self.H, gray)
+        if H is None and self.H is not None:     # przewidywanie mogło być złe: pełna klatka
+            H, inl = self.al.align(frame, None, gray)
+        self.n_anchor += 1
+        return self.set_anchor(H, inl, gray)
+
+    def set_anchor(self, H: np.ndarray | None, inl: int, gray: np.ndarray) -> bool:
+        """Nowa baza z precyzyjnej homografii. Śledzone punkty zostają (zmienia się tylko baza);
+        nowe punkty są wyszukiwane tylko, gdy jest ich mało."""
+        self.since_anchor = 0
+        if H is None or inl < self.al.prof.min_inliers:
+            self.H = None
+            return False
+        self.H_a, self.H, self.inliers, self.prev = H, H, inl, gray
+        if self.pts is not None and len(self.pts) >= self.min_points:
+            self.pts_a = self.pts.copy()
+        else:
+            self.pts = np.zeros((0, 2), np.float32)
+            self.pts_a = self.pts.copy()
+        if len(self.pts) < self.target_points // 2:
+            self._replenish(gray, np.eye(3))
+        if len(self.pts) < self.min_points:
+            self.pts = self.pts_a = None
+        return True
+
+    # --- śledzenie ---
+    def update(self, frame: np.ndarray, gray: np.ndarray) -> np.ndarray | None:
+        """Homografia klatka -> płótno dla kolejnej klatki (albo None, gdy ekranu nie da się znaleźć)."""
+        self.since_anchor += 1
+        if self.H is None or self.pts is None or self.since_anchor >= self.reanchor_every:
+            return self.H if self.anchor(frame, gray) else None
+        p1, st, _ = cv2.calcOpticalFlowPyrLK(self.prev, gray, self.pts.reshape(-1, 1, 2), None, **self.LK)
+        p0r, st2, _ = cv2.calcOpticalFlowPyrLK(gray, self.prev, p1, None, **self.LK)
+        fb = np.linalg.norm(self.pts - p0r.reshape(-1, 2), axis=1)
+        good = (st.ravel() == 1) & (st2.ravel() == 1) & (fb < 1.0)
+        if good.sum() < self.min_points:
+            return self.H if self.anchor(frame, gray) else None
+        a, b = self.pts_a[good], p1.reshape(-1, 2)[good]
+        M, inl = cv2.findHomography(a, b, cv2.RANSAC, 2.0)
+        if M is None or int(inl.sum()) < self.min_points:
+            return self.H if self.anchor(frame, gray) else None
+        Hn = self.H_a @ np.linalg.inv(M) if abs(np.linalg.det(M)) > 1e-9 else None
+        if not plausible(Hn, self.al.prof, gray.shape):
+            return self.H if self.anchor(frame, gray) else None
+        keep = inl.ravel().astype(bool)
+        self.pts_a, self.pts = a[keep], b[keep]
+        self.H = Hn
+        self.inliers = int(keep.sum())
+        self.prev = gray
+        if len(self.pts) < self.target_points // 2:
+            self._replenish(gray, M)
+        return self.H
+
+    def _replenish(self, gray: np.ndarray, M: np.ndarray) -> None:
+        """Nowe punkty na stałych elementach ekranu, szukane tylko w obszarze ekranu.
+        Ich położenie w klatce kotwicy daje odwrotna homografia M (kotwica -> bieżąca klatka)."""
+        Hinv = np.linalg.inv(self.H)
+        cw, ch = self.al.prof.canvas
+        q = cv2.perspectiveTransform(np.float32([[0, 0], [cw, 0], [cw, ch], [0, ch]]).reshape(-1, 1, 2), Hinv)
+        q = q.reshape(-1, 2)
+        x0, y0 = np.maximum(np.floor(q.min(0)).astype(int), 0)
+        x1, y1 = np.minimum(np.ceil(q.max(0)).astype(int), [gray.shape[1], gray.shape[0]])
+        if x1 - x0 < 20 or y1 - y0 < 20:
+            return
+        T = np.array([[1, 0, x0], [0, 1, y0], [0, 0, 1]], np.float64)     # ROI -> klatka
+        mask = cv2.warpPerspective(self._static, np.linalg.inv(T) @ Hinv, (int(x1 - x0), int(y1 - y0)),
+                                   flags=cv2.INTER_NEAREST)
+        for x, y in self.pts.astype(int):      # nie dubluj istniejących punktów
+            cv2.circle(mask, (int(x - x0), int(y - y0)), 5, 0, -1)
+        new = cv2.goodFeaturesToTrack(gray[y0:y1, x0:x1], maxCorners=max(10, self.target_points - len(self.pts)),
+                                      qualityLevel=0.005, minDistance=5, mask=mask)
+        if new is None:
+            return
+        new = new.reshape(-1, 2).astype(np.float32) + np.float32([x0, y0])
+        back = cv2.perspectiveTransform(new.reshape(-1, 1, 2), np.linalg.inv(M)).reshape(-1, 2)
+        self.pts = np.vstack([self.pts, new]).astype(np.float32)
+        self.pts_a = np.vstack([self.pts_a, back]).astype(np.float32)

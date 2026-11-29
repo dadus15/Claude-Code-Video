@@ -47,7 +47,7 @@ def digit_variants(crop: np.ndarray, n_digits: int = 6, text_w: int | None = Non
         text_w = int(round(DIGIT_W * n_digits))
     if crop is None or crop.size == 0 or crop.shape[1] < text_w:
         return None
-    w = deskew(whiteness(crop))
+    w = deskew(whiteness(crop)) if crop.ndim == 3 else crop   # 2D = już przygotowana mapa białości
     rp = w.mean(1)
     if rp.max() < 0.15:
         return None
@@ -118,7 +118,9 @@ class DigitModel:
         """(n, 10) koszt dopasowania pozycji do cyfr (mniej = lepiej). `slots`: (n, D) lub (n, V, D)."""
         if slots.ndim == 3:
             return np.min([self.cost(slots[:, j]) for j in range(slots.shape[1])], axis=0)
-        d2 = ((slots[:, None, :] - self.templates[None]) ** 2).sum(2)   # (n, T)
+        t = self.templates
+        d2 = (slots ** 2).sum(1)[:, None] + (t ** 2).sum(1)[None] - 2.0 * slots @ t.T   # (n, T)
+        d2 = np.maximum(d2, 0)
         out = np.full((len(slots), 10), 4.0, np.float32)
         for dgt in range(10):
             m = self.labels == dgt
@@ -154,10 +156,11 @@ def number_costs(model: DigitModel, crop: np.ndarray | None,
                  lengths=(5, 6)) -> dict[int, np.ndarray]:
     """{liczba cyfr: (L, 10) koszty} dla jednego wycinka numeru."""
     out = {}
-    if crop is None:
+    if crop is None or crop.size == 0:
         return out
+    w = deskew(whiteness(crop))          # przygotowanie obrazu raz, dla wszystkich długości
     for L in lengths:
-        r = digit_variants(crop, L, return_outside=True)
+        r = digit_variants(w, L, return_outside=True)
         if r is None:
             continue
         v, outside = r

@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 
 from ..video import iter_samples, probe
-from .align import Aligner
+from .align import Aligner, Tracker
 from .profile import Profile
 
 
@@ -22,33 +22,72 @@ class Page:
     inliers: int
 
 
-def _signature(prof: Profile, canvas_img: np.ndarray) -> np.ndarray:
-    """Tani podpis strony: 135 komórek po 6x6 pikseli."""
-    s = prof.cell_size
-    c = prof.cell_crops(canvas_img).reshape(-1, s, s, 3)
-    small = np.stack([cv2.resize(x, (6, 6), interpolation=cv2.INTER_AREA) for x in c])
-    return small.reshape(len(c), -1).astype(np.float32) / 255.0
+SIG_SCALE = 0.5   # podpis strony liczony na płótnie w połowie rozdzielczości (4x mniej pikseli)
+
+
+def _signature(prof: Profile, small_canvas: np.ndarray) -> np.ndarray:
+    """Tani podpis strony: 135 komórek po 6x6 pikseli (z płótna w skali SIG_SCALE)."""
+    h = int(prof.cell_size * SIG_SCALE) // 2
+    out = np.empty((135, 6 * 6 * 3), np.float32)
+    for k, (x, y) in enumerate(prof.cells.reshape(-1, 2) * SIG_SCALE):
+        x0, y0 = int(round(x)) - h, int(round(y)) - h
+        out[k] = cv2.resize(small_canvas[y0:y0 + 2 * h, x0:x0 + 2 * h], (6, 6), interpolation=cv2.INTER_AREA).reshape(-1)
+    return out * (1.0 / 255.0)
 
 
 class PageExtractor:
+    MAX_AVG_FRAMES = 6   # ile klatek strony uśredniać
+
     def __init__(self, prof: Profile):
         self.prof = prof
         self.al = Aligner(prof)
-        self.H_last: np.ndarray | None = None
-        self.realign_every = max(4, int(round(prof.sample_fps * 0.6)))
+        self.tr = Tracker(self.al)
+        S = np.diag([SIG_SCALE, SIG_SCALE, 1.0])
+        self.S = S
+        self.small = (int(prof.canvas[0] * SIG_SCALE), int(prof.canvas[1] * SIG_SCALE))
+        self.n_sift = 0
+        self.decoder_threads = 0   # 0 = ffmpeg sam dobiera; w procesach równoległych 1
+        self.sift_every_pages = int(prof.raw.get("sift_every_pages", 1))
+        self.pages_since_sift = 10 ** 6
 
-    def _finish(self, frames: list[tuple[float, np.ndarray]], t_end: float) -> Page | None:
-        if len(frames) < self.prof.min_page_samples:
+    def _finish(self, run: list, t_end: float, cur: tuple | None) -> Page | None:
+        """Kończy stronę: precyzyjny SIFT dla środkowej klatki, pozostałe klatki przez względny
+        ruch ze śledzenia, uśrednienie. `cur` = (szara klatka, H śledzenia) bieżącej klatki
+        — tracker dostaje z niej nową, precyzyjną kotwicę."""
+        if len(run) < self.prof.min_page_samples:
             return None
-        mid = frames[len(frames) // 2][1]
-        H, inl = self.al.align(mid)
+        _, mid, mid_gray, H_mid_tr = run[len(run) // 2]
+        self.pages_since_sift += 1
+        if self.pages_since_sift < self.sift_every_pages and self.tr.inliers >= 3 * self.prof.min_inliers:
+            # śledzenie jest pewne: jego homografia wystarcza (kotwica SIFT była niedawno)
+            H, inl = H_mid_tr, self.tr.inliers
+            corr = np.eye(3)
+            idx = np.unique(np.linspace(0, len(run) - 1, min(len(run), self.MAX_AVG_FRAMES)).round().astype(int))
+            acc = np.zeros(self.prof.canvas[::-1] + (3,), np.float32)
+            for i in idx:
+                _, f, _, Ht = run[i]
+                acc += self.al.warp(f, Ht)
+            img = (acc / len(idx)).round().astype(np.uint8)
+            return Page(run[0][0], t_end, img, self.al.valid_mask(mid.shape, H), len(run), inl)
+        self.pages_since_sift = 0
+        H, inl = self.al.align(mid, H_mid_tr, mid_gray)
+        self.n_sift += 1
+        if H is None or inl < self.prof.min_inliers:
+            H, inl = self.al.align(mid, None, mid_gray)
+            self.n_sift += 1
         if H is None or inl < self.prof.min_inliers:
             return None
+        corr = H @ np.linalg.inv(H_mid_tr)        # poprawka: śledzenie -> precyzyjne dopasowanie
+        idx = np.unique(np.linspace(0, len(run) - 1, min(len(run), self.MAX_AVG_FRAMES)).round().astype(int))
         acc = np.zeros(self.prof.canvas[::-1] + (3,), np.float32)
-        for _, f in frames:
-            acc += self.al.warp(f, H)
-        img = (acc / len(frames)).round().astype(np.uint8)
-        return Page(frames[0][0], t_end, img, self.al.valid_mask(mid.shape, H), len(frames), inl)
+        for i in idx:
+            _, f, _, Ht = run[i]
+            acc += self.al.warp(f, corr @ Ht)
+        img = (acc / len(idx)).round().astype(np.uint8)
+        if cur is not None:
+            g, Hc = cur
+            self.tr.set_anchor(corr @ Hc, inl, g)
+        return Page(run[0][0], t_end, img, self.al.valid_mask(mid.shape, H), len(run), inl)
 
     def iter_pages(self, path: str, start: float = 0.0, duration: float | None = None) -> Iterator[Page]:
         info = probe(path)
@@ -61,37 +100,29 @@ class PageExtractor:
         else:
             sw, sh = info.width, info.height
         prev_sig = None
-        run: list[tuple[float, np.ndarray]] = []
+        run: list = []
         last_t = start
-        since_align = 0
         for t, frame in iter_samples(path, (0, 0, sw, sh), self.prof.sample_fps, start, duration,
-                                     scale=(sw, sh) if (sw, sh) != (info.width, info.height) else None):
+                                     scale=(sw, sh) if (sw, sh) != (info.width, info.height) else None,
+                                     threads=self.decoder_threads):
             frame = frame.copy()
-            since_align += 1
-            # okresowe odświeżenie dopasowania (kamera w ręku się przesuwa; stare dopasowanie
-            # mogłoby "zamrozić" wykrywanie zmian stron)
-            if self.H_last is None or since_align >= self.realign_every:
-                H, inl = self.al.align(frame)
-                since_align = 0
-                if H is not None and inl >= self.prof.min_inliers:
-                    self.H_last = H
-                    if run:   # podpis poprzedniej klatki w nowym dopasowaniu (bez sztucznej "zmiany")
-                        prev_sig = _signature(self.prof, self.al.warp(run[-1][1], H))
-                elif self.H_last is None:
-                    continue
-            sig = _signature(self.prof, self.al.warp(frame, self.H_last))
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            H = self.tr.update(frame, gray)
+            if H is None:
+                continue
+            H = H.copy()
+            sig = _signature(self.prof, cv2.warpPerspective(frame, self.S @ H, self.small, flags=cv2.INTER_LINEAR))
             changed = prev_sig is None or float(np.median(np.abs(sig - prev_sig).mean(1))) > self.prof.change_threshold
-            if changed:
-                if run:
-                    p = self._finish(run, last_t)
-                    if p:
-                        yield p
+            if changed and run:
+                p = self._finish(run, last_t, (gray, H))
+                if p:
+                    yield p
                 run = []
-            run.append((t, frame))
+            run.append((t, frame, gray, H))
             if len(run) > 12:      # długo stojąca strona: trzymaj tylko kilka klatek
                 run.pop(len(run) // 2)
             prev_sig, last_t = sig, t
         if run:
-            p = self._finish(run, last_t)
+            p = self._finish(run, last_t, None)
             if p:
                 yield p

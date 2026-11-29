@@ -56,9 +56,11 @@ Obrazki figur: [profiles/hotfun/legenda.png](profiles/hotfun/legenda.png). `?` w
 Odstępy, `/` i wielkość liter w zapytaniu nie mają znaczenia.
 
 ### Jak działa tryb kamery
-1. **Prostowanie obrazu:** każda klatka jest dopasowywana (punkty SIFT + RANSAC) do klatki wzorcowej
-   z profilu automatu (`profiles/hotfun`). Powstaje widok ekranu „z przodu”, niezależny od ruchu
-   ręki i przybliżenia.
+1. **Prostowanie obrazu:** ruch kamery jest śledzony w każdej klatce (optical flow na stałych
+   elementach ekranu: ramki, strzałki, napisy). Każda strona dostaje pełne, precyzyjne dopasowanie
+   SIFT + MAGSAC do klatki wzorcowej z profilu (`profiles/hotfun`). Śledzenie dostarcza punkt startowy:
+   SIFT liczy tylko obszar ekranu i odrzuca pary niezgodne z przewidywaniem. Wynik to widok ekranu
+   „z przodu”, niezależny od ruchu ręki i przybliżenia.
 2. **Strony:** program analizuje 15 klatek/s, wykrywa przełączenie strony historii i uśrednia
    klatki każdej strony, co zmniejsza szum i rozmycie.
 3. **Figury:** 135 komórek jest rozpoznawanych modelem nauczonym na tym nagraniu. Komórki
@@ -70,14 +72,13 @@ Odstępy, `/` i wielkość liter w zapytaniu nie mają znaczenia.
    kilka razy są scalane głosowaniem. Wyszukiwanie trwa poniżej sekundy.
 
 ### Jakość i wydajność na nagraniu „150-200 zielona” (32 min, 540×960)
-- Zindeksowano **5750 stron i 50 463 gry** (numery 149419–200088, **pokrycie 99,6%**).
-  Brakujące 0,4% to strony widoczne krócej niż ~0,13 s.
+- Zindeksowano **50 697 gier** (numery 149392–200088, **pokrycie 100%** zakresu).
 - Numery gier: między kolejnymi stronami występują wyłącznie kroki +9 (następna strona), 0, −9, +18 i +27,
   bez błędnych skoków. Wszystkie ręcznie sprawdzone strony są poprawne.
 - Figury: sprawdzone wzrokowo układy zgadzają się 15/15. Nieczytelne są głównie komórki
   pod odblaskiem i strzałkami (`?` nie liczy się jako niezgodność).
 - 73% gier nie ma żadnej nieczytelnej figury, a 86% ma co najwyżej jedną.
-- Czas: **11 min na 4 rdzeniach** dla 32 min nagrania (~2,8× szybciej niż czas rzeczywisty).
+- Czas: **ok. 5 min na 4 rdzeniach** dla 32 min nagrania (wersja z 29.11: 11 min).
   Filmy w wyższej rozdzielczości są automatycznie skalowane do rozdzielczości profilu.
 
 ---

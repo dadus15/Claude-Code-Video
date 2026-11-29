@@ -56,12 +56,14 @@ def probe(path: str) -> VideoInfo:
 
 def iter_samples(path: str, crop: Box, sample_fps: float, start: float = 0.0,
                  duration: float | None = None,
-                 scale: tuple[int, int] | None = None) -> Iterator[tuple[float, np.ndarray]]:
+                 scale: tuple[int, int] | None = None, threads: int = 0) -> Iterator[tuple[float, np.ndarray]]:
     """Generuje (czas_w_sekundach, wycinek BGR) co 1/sample_fps sekundy.
 
     `scale` = (szer, wys): klatka jest najpierw skalowana do tego rozmiaru, potem przycinana."""
     x, y, w, h = crop
     cmd = [ffmpeg_exe(), "-v", "error", "-nostdin"]
+    if threads:
+        cmd += ["-threads", str(threads)]
     if start > 0:
         cmd += ["-ss", f"{start:.3f}"]
     if duration is not None:
