@@ -1,5 +1,39 @@
 # SPEC — Hot Fun Finder
 
+> **Aktualizacja po obejrzeniu nagrania „150-200 zielona.mp4”.** Prawdziwy materiał to **film
+> telefonem** (540×960, 59,94 kl/s, z ręki) z **przewijania historii gier**. Na każdej stronie
+> jest 9 układów i **numer gry pod każdym układem** (N…N+8), a strony zmieniają się co ~0,3 s.
+> Trzy założenia z pierwszego wywiadu okazały się nieaktualne. Nowe decyzje (druga runda):
+>
+> | Temat | Decyzja |
+> |---|---|
+> | Lokalizacja | **numer gry spod układu** + czas w wideo (+ numer klatki) |
+> | Zapytanie | **15 kodów figur wpisanych tekstem** (np. `S2PZZ 2P713 A3WPP`) |
+> | Wyniki | **ranking podobieństwa**: 15/15, potem 1, 2, 3 niezgodne figury |
+> | Materiał 20 GB | jeden długi film, nagrany tak samo |
+>
+> Architektura trybu kamery (`hotfun/cam`):
+> 1. **Profil automatu** (`profiles/hotfun`): klatka wzorcowa, 4 narożniki siatki, a stąd
+>    homografia do płótna kanonicznego 1020×728. Na płótnie są wyznaczone środki 135 komórek
+>    i 9 numerów (z uśrednienia ~370 klatek), a do tego modele figur i cyfr.
+> 2. **Dopasowanie** każdej klatki do wzorca: SIFT + RANSAC, maska płaszczyzny ekranu.
+> 3. **Strony:** próbkowanie 15 kl/s i tani podpis 135 komórek. Zmiana strony to mediana różnicy
+>    > 0,05 (w obrębie strony ~0,01, przy zmianie 0,1–0,27). Dopasowanie jest odświeżane co ~0,6 s,
+>    a klatki strony są uśredniane w jednym dopasowaniu.
+> 4. **Figury:** cechy (Lab 10×10 + histogram odcieni + jasności) i wiele centroidów na klasę
+>    (12 klas + śmieci: odblask/strzałka). Model powstał z 48 grup k-średnich nazwanych ręcznie.
+> 5. **Cyfry:** białość znormalizowana do tła, prostowanie kursywy (0,22), stała szerokość tekstu
+>    89 px, 6 pól z przesunięciem ±1 px i wzorce k-średnich na cyfrę. Model uczony samodzielnie:
+>    na start 8 ręcznie odczytanych stron, potem etykiety z dekodowania z wymuszoną ciągłością.
+> 6. **Numery stron:** Viterbi po całej sekwencji. Przejścia: +9 = 0, 0 = 1, {18, 27, −9} = 2,5,
+>    inny skok = 30. Kandydaci: odczyt + kontynuacja hipotez poprzedniej strony.
+> 7. **Gry:** numer = N + pozycja. Powtórzone obserwacje są scalane głosowaniem ważonym pewnością.
+>    SQLite: `pages`, `games(game, codes, conf, t_start, frame, ...)`.
+> 8. **Wyszukiwanie:** wektorowe porównanie z wszystkimi grami. Sortowanie: najpierw najmniej
+>    niezgodnych, potem najwięcej zgodnych; `?` nie liczy się jako niezgodność.
+>
+> Poniżej: pierwotna specyfikacja trybu nagrania ekranu (nadal dostępny w programie).
+
 ## Problem
 Mamy nagranie ekranu gry **Hot Fun** (plik wideo > 20 GB). Na każdej scenie widać
 **9 układów** ułożonych w siatkę **3×3**. Każdy układ to bęben **5 kolumn × 3 wiersze**

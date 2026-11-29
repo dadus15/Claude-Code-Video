@@ -1,6 +1,7 @@
 """Indeksowanie całego wideo: równoległe odcinki -> sceny -> kody figur -> SQLite."""
 from __future__ import annotations
 
+import multiprocessing
 import os
 import sys
 import time
@@ -79,7 +80,7 @@ def index_video(path: str, cfg: Config, db_path: str | Path, workers: int | None
             if progress:
                 progress(i + 1, len(jobs), time.time() - t0)
     else:
-        with ProcessPoolExecutor(max_workers=workers) as ex:
+        with ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn")) as ex:
             futs = {ex.submit(_index_segment, path, cfg, s, d): i for i, (s, d) in enumerate(jobs)}
             for n, f in enumerate(as_completed(futs), 1):
                 results[futs[f]] = f.result()

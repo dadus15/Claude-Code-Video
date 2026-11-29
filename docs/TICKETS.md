@@ -20,4 +20,18 @@ Każdy ticket ma najpierw test (TDD: red, green, refactor). Testy działają na
 - [x] **T8 Zapytanie ze zrzutu**: auto-dopasowanie przycięcia, 15 ID, wynik.
   *Akceptacja:* zrzut z marginesem lub obcięciem kilku pikseli nadal trafia.
 - [x] **T9 CLI + kalibracja**: `calibrate`, `index`, `symbols`, `search`, podgląd siatki.
-- [ ] **T10 Strojenie na prawdziwym nagraniu**: potrzebne zrzuty i 1–2 min klipu od użytkownika.
+- [x] **T10 Analiza prawdziwego nagrania**: telefon zamiast nagrania ekranu, a numery gier na ekranie
+  dały drugą rundę wywiadu i tryb kamery.
+
+## Tryb kamery (nagranie telefonem)
+- [x] **K1 Profil automatu**: klatka wzorcowa, homografia, środki 135 komórek i 9 numerów (z uśrednienia klatek).
+- [x] **K2 Dopasowanie klatek** (SIFT + RANSAC) z okresowym odświeżaniem.
+- [x] **K3 Wykrywanie stron** i uśrednianie klatek strony.
+- [x] **K4 Model figur**: grupowanie, ręczne nazwanie grup, klasyfikator; legenda kodów.
+- [x] **K5 Odczyt numerów**: prostowanie kursywy, wzorce cyfr, samouczenie z ciągłości.
+- [x] **K6 Dekodowanie sekwencji** (Viterbi) z naprawą źle odczytanych bloków.
+- [x] **K7 Indeks gier + wyszukiwanie rankingowe**, CLI `cam-index`, `cam-search`, `cam-game`, `legend`.
+- [x] **K8 Testy**: jednostkowe + regresja na 3 prawdziwych stronach (`tests/data/hotfun`).
+- [ ] **K9 Pełny plik 20 GB**: przesłanie i indeks. Sprawdzić, czy profil pasuje (kadr/rozdzielczość).
+- [ ] **K10 Komórki pod strzałkami `<` `>`**: osobny model dla 2 stale zasłoniętych pozycji.
+- [ ] **K11 Narzędzie do nauki nowego profilu** (inny automat lub kadr) jako polecenie CLI.

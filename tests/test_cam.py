@@ -1,0 +1,133 @@
+"""Tryb kamery: odczyt numerów, figury, sekwencja stron, wyszukiwanie."""
+import json
+import sqlite3
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pytest
+
+from hotfun.cam import digits as D
+from hotfun.cam.index import SCHEMA, analyze_page, merge_observations, search
+from hotfun.cam.pages import Page
+from hotfun.cam.profile import Profile
+from hotfun.cam.symbols import CODES, UNKNOWN, SymbolModel, codes_to_text, parse_query
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA = Path(__file__).resolve().parent / "data" / "hotfun"
+
+
+# ---------- kody figur ----------
+def test_parse_query_formats():
+    a = parse_query("S2PZZ 2P713 A3WPP")
+    assert codes_to_text(a) == "S2PZZ2P713A3WPP"
+    assert list(parse_query("s 2 p z z / 2 p 7 1 3 / a 3 w p p")) == list(a)
+    assert parse_query("?????" * 3).tolist() == [UNKNOWN] * 15
+
+
+@pytest.mark.parametrize("bad", ["S2PZZ 2P713 A3WP", "S2PZZ 2P713 A3WPX"])
+def test_parse_query_errors(bad):
+    with pytest.raises(ValueError):
+        parse_query(bad)
+
+
+# ---------- sekwencja numerów ----------
+def _fake_costs(n, rng, noise=0.02, wrong_digit=None):
+    """Koszty jak z modelu: prawdziwa cyfra tania, reszta droga; opcjonalnie podmiana cyfry."""
+    out = {}
+    for i in range(9):
+        cm = np.full((6, 10), 0.3, np.float32) + rng.random((6, 10)).astype(np.float32) * noise
+        for k, d in enumerate(D.digits_of(n + i, 6)):
+            cm[k, d] = 0.05
+        if wrong_digit is not None:
+            k, good, bad = wrong_digit
+            if D.digits_of(n + i, 6)[k] == good:
+                cm[k, good], cm[k, bad] = 0.12, 0.06   # model "woli" złą cyfrę
+        out[i] = cm
+    return out
+
+
+def test_decode_sequence_follows_pages_and_fixes_misread_block():
+    rng = np.random.default_rng(0)
+    truth = [160000 - 9 * 5 + 9 * k for k in range(20)]
+    # strony 6-8: model woli "3" zamiast "6" na drugiej pozycji -> blok 13xxxx zamiast 16xxxx
+    costs = [_fake_costs(n, rng, wrong_digit=(1, 6, 3) if 6 <= k <= 8 else None) for k, n in enumerate(truth)]
+    costs[12] = {}            # strona bez widocznych numerów (np. zasłonięta ręką)
+    seq = [s[0] for s in D.decode_sequence(costs)]
+    assert seq[:12] == truth[:12]
+    assert seq[12] == truth[11] + 9      # uzupełniona z poprzedniej strony
+    assert seq[13:] == truth[13:]
+
+
+def test_decode_sequence_allows_real_jump():
+    rng = np.random.default_rng(1)
+    truth = [150000 + 9 * k for k in range(8)] + [170000 + 9 * k for k in range(8)]
+    seq = [s[0] for s in D.decode_sequence([_fake_costs(n, rng) for n in truth])]
+    assert seq == truth
+
+
+def test_transition_prefers_next_page():
+    assert D.transition(100, 109) < D.transition(100, 100) < D.transition(100, 118) < D.transition(100, 5000)
+
+
+# ---------- scalanie obserwacji ----------
+def test_merge_observations_votes_by_confidence():
+    a = np.zeros(15, np.int32); b = np.zeros(15, np.int32); b[0] = 3
+    ca = np.full(15, 0.2, np.float32); cb = np.full(15, 0.9, np.float32)
+    cls, conf = merge_observations([(a, ca), (b, cb), (np.full(15, UNKNOWN, np.int32), ca)])
+    assert cls[0] == 3 and cls[1] == 0
+
+
+# ---------- wyszukiwanie ----------
+def test_search_ranking(tmp_path):
+    db = tmp_path / "g.db"
+    con = sqlite3.connect(db)
+    con.executescript(SCHEMA)
+    rows = [(100, "S2PZZ2P713A3WPP"), (101, "S2PZZ2P713A3WP?"), (102, "S2PZZ2P713A3WPC"),
+            (103, "CCCCCCCCCCCCCCC"), (104, "S2PZZ2P713A3WCC")]
+    con.executemany("INSERT INTO games VALUES(?,?,?,?,?,?,?,?,?,?)",
+                    [(g, c, "", 1, 1, 1.0, 2.0, 60, 1, 0.1) for g, c in rows])
+    con.commit(); con.close()
+    hits = search(db, parse_query("S2PZZ 2P713 A3WPP"), max_mismatches=2)
+    assert [(h.game, h.matches, h.mismatches, h.unknown) for h in hits] == [
+        (100, 15, 0, 0), (101, 14, 0, 1), (102, 14, 1, 0), (104, 13, 2, 0)]
+    # '?' w zapytaniu = dowolna figura
+    hits = search(db, parse_query("S2PZZ 2P713 A3W??"), max_mismatches=0)
+    assert [h.game for h in hits] == [100, 101, 102, 104]
+
+
+# ---------- prawdziwe strony z nagrania ----------
+@pytest.fixture(scope="module")
+def real():
+    prof = Profile.load(ROOT / "profiles" / "hotfun")
+    sym = SymbolModel.load(prof.model_path("symbols.npz"))
+    dig = D.DigitModel.load(prof.model_path("digits.npz"))
+    exp = json.loads((DATA / "expected.json").read_text(encoding="utf-8"))
+    pages = {}
+    for name in exp["pages"]:
+        img = cv2.imread(str(DATA / f"{name}.jpg"))
+        mask = cv2.imread(str(DATA / f"{name}_mask.png"), cv2.IMREAD_GRAYSCALE)
+        pages[name] = analyze_page(prof, sym, dig, Page(0.0, 0.0, img, mask, 1, 100))
+    return exp, pages, dig
+
+
+def test_real_page_numbers(real):
+    exp, pages, dig = real
+    for name, n in exp["pages"].items():
+        r = pages[name]
+        got = D.decode_sequence([r.digit_costs], dig.n_digits)[0][0]
+        assert got == n, f"strona {name}: odczytano {got}, powinno być {n}"
+
+
+def test_real_layout_symbols(real):
+    exp, pages, _ = real
+    r = pages["00300.400"]   # numery 155422..155430
+    for game, codes in exp["layouts"].items():
+        pos = int(game) - 155422
+        assert codes_to_text(r.classes[pos]) == codes
+
+
+def test_real_page_mostly_confident(real):
+    _, pages, _ = real
+    for r in pages.values():
+        assert (r.classes >= 0).mean() > 0.9   # nieczytelne tylko pod odblaskiem/strzałkami

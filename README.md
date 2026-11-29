@@ -1,14 +1,77 @@
 # Hot Fun Finder
 
-Program w Pythonie, który przeszukuje nagranie gry **Hot Fun** (także pliki > 20 GB) i
-podaje, **w którym miejscu wideo** pojawił się wskazany układ figur 5×3.
+Program w Pythonie, który przegląda nagranie automatu **Hot Fun** i znajduje, **w której grze**
+(numer pod układem, np. `155426`) oraz **w którym miejscu wideo** wystąpił wskazany układ 5×3.
 
-- Scena gry: **9 układów** w siatce 3×3, każdy układ to **15 figur** (5 kolumn × 3 wiersze).
-- Zapytanie: **wklejasz zrzut jednego układu**, a program sam rozpoznaje 15 figur.
-- Wynik: **czas** (`HH:MM:SS.mmm`), **numer klatki**, **numer sceny** i **numer układu 1–9**
-  dla każdego identycznego (15/15) wystąpienia. Opcjonalnie pokazuje też „prawie trafienia”.
+- Nagranie: **film telefonem** z przewijania historii gier. Na każdej stronie jest 9 układów
+  (3×3), a pod każdym widać numer gry. Kolejne strony mają numery większe o 9.
+- Zapytanie: **15 kodów figur** (3 wiersze po 5), np. `S2PZZ 2P713 A3WPP`.
+- Wynik: **ranking** gier, od identycznych (15/15) do różniących się 1–3 figurami, z numerem gry,
+  czasem w wideo i numerem klatki.
 
 Specyfikacja: [docs/SPEC.md](docs/SPEC.md), plan prac: [docs/TICKETS.md](docs/TICKETS.md).
+
+## Szybki start (nagranie telefonem)
+```
+py -m pip install -r requirements.txt
+py -m hotfun cam-index "D:\nagrania\hotfun.mp4" --db hotfun.gry.db
+py -m hotfun legend
+py -m hotfun cam-search --db hotfun.gry.db --uklad "S2PZZ 2P713 A3WPP"
+```
+Przykładowy wynik:
+```
+Szukany układ:
+      S 2 P Z Z
+      2 P 7 1 3
+      A 3 W P P
+
+Identycznych (0 niezgodnych figur): 1.  Wyników w rankingu: 1 (do 3 niezgodnych).
+  nr gry zgodne niezgodne nieczyt.  czas w wideo   klatka  układ (rozpoznany)
+  155426   15/15         0        0  00:05:00.400    17986  S2PZZ 2P713 A3WPP
+```
+Podgląd znalezionej gry, czyli zapis klatki z zaznaczonym układem i rozpoznanymi kodami:
+```
+py -m hotfun cam-game --db hotfun.gry.db --game 155426 --video "D:\nagrania\hotfun.mp4"
+```
+
+### Kody figur
+| Kod | Figura | Kod | Figura |
+|---|---|---|---|
+| `W` | wiśnie | `D` | dzwonek |
+| `C` | cytryna | `1` | BAR (niebieski) |
+| `P` | pomarańcza | `2` | BAR BAR (czerwony) |
+| `S` | śliwka | `3` | BAR BAR BAR (zielony) |
+| `A` | arbuz | `J` | joker (kolorowy) |
+| `Z` | zielony owoc | `7` | czerwony symbol w złotym kole |
+
+Obrazki figur: [profiles/hotfun/legenda.png](profiles/hotfun/legenda.png). `?` w zapytaniu oznacza dowolną figurę.
+Odstępy, `/` i wielkość liter w zapytaniu nie mają znaczenia.
+
+### Jak działa tryb kamery
+1. **Prostowanie obrazu:** każda klatka jest dopasowywana (punkty SIFT + RANSAC) do klatki wzorcowej
+   z profilu automatu (`profiles/hotfun`). Powstaje widok ekranu „z przodu”, niezależny od ruchu
+   ręki i przybliżenia.
+2. **Strony:** program analizuje 15 klatek/s, wykrywa przełączenie strony historii i uśrednia
+   klatki każdej strony, co zmniejsza szum i rozmycie.
+3. **Figury:** 135 komórek jest rozpoznawanych modelem nauczonym na tym nagraniu. Komórki
+   pod odblaskiem lampy lub strzałkami `<` `>` dostają `?`, czyli „nieczytelne”.
+4. **Numery gier:** 9 numerów na stronie to N…N+8, a kolejna strona to zwykle N+9. Numery całego
+   nagrania są dekodowane naraz (algorytm Viterbiego), więc pojedyncza źle odczytana cyfra nie
+   psuje wyniku.
+5. **Indeks** (SQLite) przechowuje każdą grę: numer, 15 figur, czas i klatkę. Gry widziane
+   kilka razy są scalane głosowaniem. Wyszukiwanie trwa poniżej sekundy.
+
+### Jakość na nagraniu „150-200 zielona” (32 min)
+- Numery gier: 99,9% stron ma numer spójny z sąsiednimi stronami, a 8/8 ręcznie sprawdzonych stron jest poprawnych.
+- Figury: sprawdzone wzrokowo układy zgadzają się 15/15. Nieczytelne są głównie komórki
+  pod odblaskiem i strzałkami (`?` nie liczy się jako niezgodność).
+- Pominięte strony: ok. 0,3% (strony widoczne krócej niż ~0,13 s).
+
+---
+
+# Tryb nagrania ekranu (screen capture)
+Starszy tryb, dla nagrań przechwyconych bezpośrednio z ekranu (bez telefonu), z zapytaniem
+w formie zrzutu układu.
 
 ## Jak to działa (w skrócie)
 1. **Kalibracja** (raz): wskazujesz, gdzie na ekranie leży siatka 9 układów.
