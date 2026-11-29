@@ -1,0 +1,265 @@
+"""Interfejs wiersza poleceń: python -m hotfun <polecenie> ..."""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import sys
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from .calibrate import draw_preview, interactive, parse_box
+from .config import Config, layouts_from_grid
+from .imageio import imread, imwrite
+from .indexer import default_progress, index_video
+from .query import codes_from_frame, codes_from_layout_image
+from .store import Store
+from .video import probe, read_frame
+
+
+def parse_time(s: str) -> float:
+    """'01:02:03.5', '02:03', '3723.5' -> sekundy."""
+    parts = [float(p) for p in s.replace(",", ".").split(":")]
+    t = 0.0
+    for p in parts:
+        t = t * 60 + p
+    return t
+
+
+def fmt_time(t: float) -> str:
+    ms = int(round(t * 1000))
+    h, ms = divmod(ms, 3_600_000)
+    m, ms = divmod(ms, 60_000)
+    s, ms = divmod(ms, 1000)
+    return f"{h:02d}:{m:02d}:{s:02d}.{ms:03d}"
+
+
+# ---------------------------------------------------------------- calibrate
+def cmd_calibrate(a) -> int:
+    if a.image:
+        frame = imread(a.image)
+    elif a.video:
+        frame = read_frame(a.video, parse_time(a.at))
+        if a.save_frame:
+            imwrite(a.save_frame, frame)
+    else:
+        print("Podaj --image KLATKA.png albo --video PLIK --at CZAS", file=sys.stderr)
+        return 2
+    if a.layouts:
+        layouts = [parse_box(s) for s in a.layouts.split(";") if s.strip()]
+    elif a.grid:
+        if not a.layout_size:
+            print("Do --grid potrzebne jest też --layout-size SZER,WYS", file=sys.stderr)
+            return 2
+        gx, gy, gw, gh = parse_box(a.grid)
+        lw, lh = (int(v) for v in a.layout_size.split(","))
+        layouts = layouts_from_grid(gx, gy, gw, gh, lw, lh)
+    else:
+        layouts = interactive(frame)
+    cfg = Config.load(a.out) if a.keep_thresholds and Path(a.out).exists() else None
+    cfg = Config(layouts=layouts, **({k: v for k, v in cfg.to_dict().items() if k != "layouts"} if cfg else {}))
+    h, w = frame.shape[:2]
+    bx, by, bw, bh = cfg.bbox()
+    if bx < 0 or by < 0 or bx + bw > w or by + bh > h:
+        print(f"UWAGA: siatka {cfg.bbox()} wychodzi poza klatkę {w}x{h}", file=sys.stderr)
+    cfg.save(a.out)
+    prev = Path(a.out).with_suffix(".preview.png")
+    imwrite(prev, draw_preview(frame, cfg))
+    print(f"Zapisano konfigurację: {a.out}")
+    print(f"Podgląd siatki:       {prev}  <- sprawdź, czy zielone ramki leżą na układach,")
+    print("                       a czerwone ramki obejmują środek każdej figury.")
+    return 0
+
+
+# ---------------------------------------------------------------- index
+def cmd_index(a) -> int:
+    cfg = Config.load(a.config)
+    if a.sample_fps:
+        cfg.sample_fps = a.sample_fps
+    db = a.db or str(Path(a.video).with_suffix(".hotfun.db"))
+    info = probe(a.video)
+    print(f"Wideo: {a.video}  {info.width}x{info.height}  {info.fps:g} kl/s  długość {fmt_time(info.duration)}")
+    print(f"Analiza: {cfg.sample_fps:g} próbek/s, procesy: {a.workers or 'auto'}, indeks: {db}")
+    stats = index_video(a.video, cfg, db, workers=a.workers, segment_s=a.segment, progress=default_progress)
+    print(f"Gotowe w {fmt_time(stats['index_seconds'])}: scen {stats['n_scenes']}, "
+          f"układów {stats['n_scenes'] * 9}, różnych figur {stats['n_symbols']}.")
+    if stats["n_symbols"] > 40:
+        print("UWAGA: bardzo dużo różnych figur — możliwe złe położenie siatki albo za niski "
+              "symbol_threshold. Sprawdź: python -m hotfun symbols", file=sys.stderr)
+    return 0
+
+
+# ---------------------------------------------------------------- symbols
+def cmd_symbols(a) -> int:
+    st = Store(a.db)
+    cb = st.load_codebook()
+    out = Path(a.out)
+    tiles = []
+    for i in range(len(cb)):
+        s = cb.samples[i] if cb.samples[i] is not None else np.zeros((64, 64, 3), np.uint8)
+        imwrite(out / f"figura_{i:02d}.png", s)
+        tile = cv2.copyMakeBorder(cv2.resize(s, (96, 96)), 0, 24, 2, 2, cv2.BORDER_CONSTANT, value=(255, 255, 255))
+        cv2.putText(tile, f"{i}  x{cb.counts[i]}", (4, 114), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 0, 0), 1)
+        tiles.append(tile)
+    if tiles:
+        per_row = 10
+        while len(tiles) % per_row:
+            tiles.append(np.full_like(tiles[0], 255))
+        sheet = np.vstack([np.hstack(tiles[r:r + per_row]) for r in range(0, len(tiles), per_row)])
+        imwrite(out / "_wszystkie_figury.png", sheet)
+    print(f"Figur: {len(cb)}. Zapisano do: {out} (podgląd zbiorczy: _wszystkie_figury.png)")
+    return 0
+
+
+# ---------------------------------------------------------------- search
+def cmd_search(a) -> int:
+    st = Store(a.db)
+    meta = st.meta()
+    cfg = Config.from_dict(meta["config"])
+    cb = st.load_codebook()
+    if a.codes:
+        codes = np.array([int(v) for v in a.codes.replace(";", ",").replace(" ", ",").split(",") if v], np.int32)
+        if len(codes) != 15:
+            print("--codes wymaga 15 liczb (ID figur, wierszami)", file=sys.stderr)
+            return 2
+        q = None
+    elif a.frame:
+        q = codes_from_frame(imread(a.frame), a.layout, cb, cfg)
+        codes = q.codes
+    elif a.query:
+        img = imread(a.query)
+        q = codes_from_layout_image(img, cb, cfg)
+        codes = q.codes
+        if a.debug:
+            x, y, w, h = q.box
+            dbg = cv2.copyMakeBorder(img, 20, 20, 20, 20, cv2.BORDER_CONSTANT, value=(0, 0, 0))
+            from .calibrate import draw_preview as _dp  # noqa
+            from .features import cell_boxes, inner
+            for b in cell_boxes((x + 20, y + 20, w, h)):
+                ix, iy, iw, ih = inner(b, cfg.cell_margin)
+                cv2.rectangle(dbg, (ix, iy), (ix + iw, iy + ih), (0, 0, 255), 1)
+            imwrite(a.debug, dbg)
+    else:
+        print("Podaj --query ZRZUT_UKLADU.png, albo --frame KLATKA.png --layout N, albo --codes", file=sys.stderr)
+        return 2
+
+    grid = codes.reshape(3, 5)
+    print("Rozpoznany układ (ID figur, zobacz: python -m hotfun symbols):")
+    for row in grid:
+        print("   " + " ".join(f"{v:3d}" for v in row))
+    if q is not None and not q.confident:
+        bad = [i + 1 for i, d in enumerate(q.distances) if d >= q.threshold]
+        print(f"UWAGA: niepewne rozpoznanie figur na pozycjach {bad} (odległości "
+              f"{np.round(q.distances[np.array(bad) - 1], 3).tolist()} >= {q.threshold}). "
+              "Takiej figury może nie być w indeksie albo zrzut jest źle przycięty (--debug).", file=sys.stderr)
+
+    hits = st.find(codes, min_matches=a.near)
+    exact = [h for h in hits if h.matches == 15]
+    print(f"\nTrafień 15/15: {len(exact)}" + (f"   (z prawie trafieniami >= {a.near}/15: {len(hits)})" if a.near else ""))
+    if hits:
+        print(f"{'scena':>7} {'układ':>5} {'od (czas)':>13} {'do (czas)':>13} {'klatka od':>10} {'klatka do':>10} {'zgodne':>6}")
+        for h in hits[: a.limit]:
+            print(f"{h.scene:7d} {h.layout:5d} {fmt_time(h.t_start):>13} {fmt_time(h.t_end):>13} "
+                  f"{h.frame_start:10d} {h.frame_end:10d} {h.matches:4d}/15")
+        if len(hits) > a.limit:
+            print(f"... i {len(hits) - a.limit} więcej (użyj --limit lub --csv)")
+    rows = [{"scena": h.scene, "uklad": h.layout, "czas_od": fmt_time(h.t_start), "czas_do": fmt_time(h.t_end),
+             "sekunda_od": round(h.t_start, 3), "klatka_od": h.frame_start, "klatka_do": h.frame_end,
+             "zgodne_figury": h.matches} for h in hits]
+    if a.csv:
+        with open(a.csv, "w", newline="", encoding="utf-8-sig") as f:
+            w = csv.DictWriter(f, fieldnames=list(rows[0]) if rows else ["scena"], delimiter=";")
+            w.writeheader()
+            w.writerows(rows)
+        print(f"Zapisano CSV: {a.csv}")
+    if a.json:
+        Path(a.json).write_text(json.dumps({"uklad": grid.tolist(), "wyniki": rows}, indent=2, ensure_ascii=False),
+                                encoding="utf-8")
+    return 0 if exact or (a.near and hits) else 1
+
+
+# ---------------------------------------------------------------- frame / info
+def cmd_frame(a) -> int:
+    frame = read_frame(a.video, parse_time(a.at))
+    if a.config:
+        frame = draw_preview(frame, Config.load(a.config))
+    imwrite(a.out, frame)
+    print(f"Zapisano klatkę {a.at} -> {a.out}")
+    return 0
+
+
+def cmd_info(a) -> int:
+    st = Store(a.db)
+    m = st.meta()
+    print(f"Wideo:   {m.get('video')}")
+    print(f"Długość: {fmt_time(m.get('duration', 0))}  {m.get('width')}x{m.get('height')}  {m.get('fps')} kl/s")
+    print(f"Scen: {m.get('n_scenes')}  figur: {m.get('n_symbols')}  indeks z: {m.get('indexed_at')} "
+          f"(trwał {fmt_time(m.get('index_seconds', 0))})")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="python -m hotfun", description="Hot Fun Finder — szukanie układów 5x3 w nagraniu.")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    c = sub.add_parser("calibrate", help="wskaż położenie 9 układów na klatce")
+    c.add_argument("--image", help="zrzut pełnej klatki (rozdzielczość nagrania)")
+    c.add_argument("--video", help="albo plik wideo ...")
+    c.add_argument("--at", default="0", help="... i czas klatki, np. 00:12:30")
+    c.add_argument("--save-frame", help="zapisz pobraną z wideo klatkę")
+    c.add_argument("--grid", help="bez myszy: prostokąt całej siatki x,y,szer,wys")
+    c.add_argument("--layout-size", help="bez myszy: rozmiar jednego układu szer,wys")
+    c.add_argument("--layouts", help="bez myszy: 9 prostokątów 'x,y,w,h;x,y,w,h;...'")
+    c.add_argument("--keep-thresholds", action="store_true", help="zachowaj progi z istniejącego --out")
+    c.add_argument("--out", default="config.json")
+    c.set_defaults(func=cmd_calibrate)
+
+    i = sub.add_parser("index", help="przeanalizuj całe wideo (raz) i zbuduj indeks")
+    i.add_argument("video")
+    i.add_argument("--config", default="config.json")
+    i.add_argument("--db", help="plik indeksu (domyślnie <wideo>.hotfun.db)")
+    i.add_argument("--workers", type=int, help="liczba procesów (domyślnie rdzenie-1)")
+    i.add_argument("--sample-fps", type=float, help="próbek na sekundę (domyślnie z configu: 5)")
+    i.add_argument("--segment", type=float, default=300.0, help="długość odcinka na proces [s]")
+    i.set_defaults(func=cmd_index)
+
+    s = sub.add_parser("symbols", help="eksportuj obrazki rozpoznanych figur")
+    s.add_argument("--db", required=True)
+    s.add_argument("--out", default="figury")
+    s.set_defaults(func=cmd_symbols)
+
+    q = sub.add_parser("search", help="znajdź układ w indeksie")
+    q.add_argument("--db", required=True)
+    q.add_argument("--query", help="zrzut jednego układu 5x3")
+    q.add_argument("--frame", help="albo zrzut pełnej klatki ...")
+    q.add_argument("--layout", type=int, default=1, help="... i numer układu 1-9")
+    q.add_argument("--codes", help="albo 15 ID figur, np. '0,0,3,1,2, 4,4,1,0,0, 2,2,2,3,1'")
+    q.add_argument("--near", type=int, help="pokaż też prawie trafienia (min. zgodnych figur, np. 14)")
+    q.add_argument("--limit", type=int, default=50)
+    q.add_argument("--csv", help="zapisz wyniki do CSV (Excel)")
+    q.add_argument("--json", help="zapisz wyniki do JSON")
+    q.add_argument("--debug", help="zapisz obraz z dopasowanymi komórkami zapytania")
+    q.set_defaults(func=cmd_search)
+
+    f = sub.add_parser("frame", help="zapisz klatkę z wideo (np. by obejrzeć trafienie)")
+    f.add_argument("video")
+    f.add_argument("--at", required=True)
+    f.add_argument("--out", default="klatka.png")
+    f.add_argument("--config", help="nanieś siatkę z configu")
+    f.set_defaults(func=cmd_frame)
+
+    n = sub.add_parser("info", help="informacje o indeksie")
+    n.add_argument("--db", required=True)
+    n.set_defaults(func=cmd_info)
+    return p
+
+
+def main(argv=None) -> int:
+    a = build_parser().parse_args(argv)
+    try:
+        return a.func(a)
+    except (FileNotFoundError, ValueError, RuntimeError) as e:
+        print(f"BŁĄD: {e}", file=sys.stderr)
+        return 2

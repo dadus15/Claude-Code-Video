@@ -1,0 +1,116 @@
+# Hot Fun Finder
+
+Program w Pythonie, który przeszukuje nagranie gry **Hot Fun** (także pliki > 20 GB) i
+podaje, **w którym miejscu wideo** pojawił się wskazany układ figur 5×3.
+
+- Scena gry: **9 układów** w siatce 3×3, każdy układ to **15 figur** (5 kolumn × 3 wiersze).
+- Zapytanie: **wklejasz zrzut jednego układu**, a program sam rozpoznaje 15 figur.
+- Wynik: **czas** (`HH:MM:SS.mmm`), **numer klatki**, **numer sceny** i **numer układu 1–9**
+  dla każdego identycznego (15/15) wystąpienia. Opcjonalnie pokazuje też „prawie trafienia”.
+
+Specyfikacja: [docs/SPEC.md](docs/SPEC.md), plan prac: [docs/TICKETS.md](docs/TICKETS.md).
+
+## Jak to działa (w skrócie)
+1. **Kalibracja** (raz): wskazujesz, gdzie na ekranie leży siatka 9 układów.
+2. **Indeksowanie** (raz na plik): ffmpeg strumieniowo dekoduje wideo (pamięć stała), 5×/s
+   sprawdza, czy bębny stoją, i dla każdej zatrzymanej sceny rozpoznaje 135 figur. Figury są
+   grupowane automatycznie, bez ręcznego etykietowania. Wynik trafia do małego pliku `.db` (SQLite).
+3. **Wyszukiwanie** (dowolnie wiele razy, < 1 s): zrzut układu zamienia się na 15 ID figur,
+   które są szukane w indeksie.
+
+Numeracja układów na scenie:
+```
+1 2 3
+4 5 6
+7 8 9
+```
+
+## Instalacja (Windows)
+1. Zainstaluj Pythona 3.10+ z python.org (zaznacz „Add python.exe to PATH”).
+2. W folderze projektu:
+   ```
+   py -m pip install -r requirements.txt
+   ```
+   Pakiet `imageio-ffmpeg` dostarcza ffmpeg, więc osobna instalacja nie jest potrzebna.
+   Jeśli ffmpeg jest w PATH, zostanie użyty ten systemowy.
+
+## Użycie
+
+### 1. Kalibracja siatki
+Pobierz klatkę z wideo w chwili, gdy bębny stoją, i zaznacz myszą dwa prostokąty:
+**całą siatkę 9 układów**, a potem **sam układ nr 1** (lewy górny).
+```
+py -m hotfun calibrate --video D:\nagrania\hotfun.mp4 --at 00:10:00 --save-frame klatka.png --out config.json
+```
+Albo bez myszy, podając piksele (siatka x,y,szer,wys i rozmiar jednego układu):
+```
+py -m hotfun calibrate --image klatka.png --grid 140,60,1640,960 --layout-size 520,300 --out config.json
+```
+Otwórz `config.preview.png` i sprawdź dwie rzeczy: **zielone ramki** mają leżeć dokładnie na
+9 układach, a **czerwone ramki** mają obejmować środek każdej figury.
+
+### 2. Indeksowanie wideo (raz)
+```
+py -m hotfun index D:\nagrania\hotfun.mp4 --config config.json --db hotfun.db
+```
+Program pokazuje postęp i szacowany czas do końca. Domyślnie używa (liczba rdzeni − 1) procesów,
+co można zmienić opcją `--workers 8`.
+
+Kontrola jakości, czyli obrazki wszystkich rozpoznanych figur (każda figura gry powinna wystąpić raz):
+```
+py -m hotfun symbols --db hotfun.db --out figury
+```
+
+### 3. Wyszukiwanie układu
+Ze zrzutu jednego układu (wycinek ekranu, np. z Narzędzia Wycinanie, Win+Shift+S):
+```
+py -m hotfun search --db hotfun.db --query moj_uklad.png
+```
+Przykładowy wynik:
+```
+Rozpoznany układ (ID figur, zobacz: python -m hotfun symbols):
+     3   3   3   0   1
+     7   2   2   4   5
+     6   6   0   1   3
+
+Trafień 15/15: 2
+  scena układ     od (czas)     do (czas)  klatka od  klatka do zgodne
+   1532     5  02:13:45.200  02:13:47.000     481512     481620   15/15
+   4410     9  05:01:12.400  05:01:14.200    1084344    1084452   15/15
+```
+Inne warianty:
+```
+py -m hotfun search --db hotfun.db --query moj_uklad.png --near 14 --csv wyniki.csv
+py -m hotfun search --db hotfun.db --frame pelny_zrzut.png --layout 5
+py -m hotfun frame D:\nagrania\hotfun.mp4 --at 02:13:45.2 --out trafienie.png --config config.json
+```
+- `--near 14` pokazuje też układy różniące się jedną figurą.
+- `--csv` zapisuje wyniki do pliku, który otwiera Excel (separator `;`).
+- `--debug dbg.png` zapisuje obraz z zaznaczonymi komórkami zrzutu (przydatne, gdy rozpoznanie jest niepewne).
+- `frame` zapisuje klatkę z danego czasu, żeby można było naocznie sprawdzić trafienie.
+
+## Wydajność (zmierzona)
+- Nagranie 1080p, 60 kl/s, 8 Mb/s, 4 rdzenie CPU: **~10× szybciej niż czas rzeczywisty**.
+  20 GB przy 8 Mb/s to ~5,5 h wideo, czyli **ok. 30 min** na 4 rdzeniach; na 8–16 rdzeniach proporcjonalnie krócej.
+- Ograniczeniem jest samo dekodowanie wideo (ffmpeg); logika w Pythonie to niewielka część czasu.
+- Indeks kilku godzin nagrania zajmuje pojedyncze MB, a wyszukiwanie trwa poniżej sekundy.
+
+## Strojenie (`config.json`)
+| Parametr | Domyślnie | Kiedy zmieniać |
+|---|---|---|
+| `sample_fps` | 5 | bębny stoją krócej niż ~0,5 s (tryb turbo), wtedy 10 |
+| `min_stable` | 2 | ile kolejnych nieruchomych próbek tworzy scenę |
+| `stable_threshold` | 0.03 | sceny „gubią się”, wtedy podnieś; sceny w trakcie kręcenia, wtedy obniż |
+| `symbol_threshold` | 0.08 | `symbols` pokazuje duplikaty tej samej figury, wtedy podnieś; dwie różne figury złączone w jedną, wtedy obniż |
+| `cell_margin` | 0.12 | jaką część brzegu komórki pominąć |
+
+Po zmianie progów trzeba ponownie uruchomić `index`.
+
+## Testy
+```
+py -m pip install -r requirements-dev.txt
+py -m pytest
+```
+Testy generują syntetyczne nagranie (9 układów 3×3, spiny i stopy, kompresja H.264) z
+zaplanowanymi układami i sprawdzają cały przepływ: kalibrację, indeks, zapytanie zrzutem
+(także źle przyciętym i przeskalowanym), CSV oraz ścieżki z polskimi znakami.
