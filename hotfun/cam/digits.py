@@ -183,37 +183,86 @@ def _by_len(cm) -> dict[int, np.ndarray]:
     return cm if isinstance(cm, dict) else {cm.shape[0]: cm}
 
 
+_POW10 = 10 ** np.arange(1, 13, dtype=np.int64)
+
+
+def _n_digits_of(v: np.ndarray) -> np.ndarray:
+    """Liczba cyfr każdej liczby (0 -> 1)."""
+    return 1 + np.searchsorted(_POW10, v, side="right")
+
+
+_PAGE_CACHE: dict = {}
+
+
+def _page_tensors(costs: dict):
+    """Dla strony: pozycje widocznych numerów i tablice kosztów {L: (n_vis, L, 10)}.
+    Brak hipotezy danej długości = koszt 2.0 na cyfrę (jak w wersji skalarnej)."""
+    key = id(costs)
+    hit = _PAGE_CACHE.get(key)
+    if hit is not None and hit[0] is costs:
+        return hit[1]
+    pos = np.array(sorted(costs), np.int64)
+    lengths = sorted({L for cm in costs.values() for L in _by_len(cm)})
+    M = {}
+    for L in lengths:
+        arr = np.full((len(pos), L, 10), 2.0)
+        for r, i in enumerate(pos):
+            cm = _by_len(costs[int(i)])
+            if L in cm:
+                arr[r] = cm[L]
+        M[L] = arr
+    val = (pos, M)
+    if len(_PAGE_CACHE) > 64:
+        _PAGE_CACHE.clear()
+    _PAGE_CACHE[key] = (costs, val)
+    return val
+
+
+def emission_many(costs: dict, ns, n_digits: int = 6) -> np.ndarray:
+    """Wektorowo: średni koszt cyfry dla wielu kandydatów n naraz (jak `emission`)."""
+    ns = np.asarray(ns, np.int64)
+    pos, M = _page_tensors(costs)
+    V = ns[:, None] + pos[None, :]                       # (C, n_vis) numery na pozycjach
+    L = _n_digits_of(np.maximum(V, 0))
+    tot = 2.0 * L.astype(np.float64)                     # domyślnie: długość bez hipotezy
+    rows = np.arange(len(pos))[None, :]
+    for Lv, arr in M.items():
+        sel = L == Lv
+        if not sel.any():
+            continue
+        c = np.zeros(V.shape)
+        for k in range(Lv):
+            d = (V // 10 ** (Lv - 1 - k)) % 10
+            c += arr[rows, k, d]
+        tot = np.where(sel, c, tot)
+    out = tot.sum(1) / np.maximum(L.sum(1), 1)
+    bad = (ns < 1) | (_n_digits_of(np.maximum(ns + 8, 0)) > n_digits)
+    out[bad] = 9.0
+    return out
+
+
 def emission(costs: dict, n: int, n_digits: int = 6) -> float:
     """Średni koszt cyfry, gdy pozycja 1 strony ma numer n (n_digits = maks. liczba cyfr)."""
-    if n < 1 or len(str(n + 8)) > n_digits:
-        return 9.0
-    tot, cnt = 0.0, 0
-    for i, cm in costs.items():
-        cm = _by_len(cm)
-        s = str(n + i)
-        L = len(s)
-        if L not in cm:
-            tot += 2.0 * L
-        else:
-            m = cm[L]
-            tot += float(sum(m[k, int(ch)] for k, ch in enumerate(s)))
-        cnt += L
-    return tot / max(cnt, 1)
+    return float(emission_many(costs, [n], n_digits)[0])
 
 
 def _evidence_candidates(costs: dict, n_digits: int, top: int) -> list[int]:
-    cands = set()
+    """Kandydaci z samego odczytu: najlepsze cyfry + warianty z drugą najlepszą cyfrą na jednej pozycji."""
+    parts = []
     for i, cm in costs.items():
         for L, m in _by_len(cm).items():
-            b = m.argmin(1)
-            cands.add(int("".join(map(str, b))) - i)
-            sec = np.argsort(m, 1)[:, 1]
-            for k in range(L):
-                a = b.copy()
-                a[k] = sec[k]
-                cands.add(int("".join(map(str, a))) - i)
-    sc = sorted((emission(costs, n, n_digits), n) for n in cands if n >= 1)
-    return [n for _, n in sc[:top]]
+            w = 10 ** np.arange(L - 1, -1, -1, dtype=np.int64)
+            o = np.argsort(m, 1)
+            b, sec = o[:, 0], o[:, 1]
+            base = int(b @ w)
+            parts.append(np.concatenate([[base], base + (sec - b) * w]) - i)
+    c = np.unique(np.concatenate(parts)) if parts else np.zeros(0, np.int64)
+    c = c[c >= 1]
+    if not len(c):
+        return []
+    e = emission_many(costs, c, n_digits)
+    order = np.lexsort((c, e))[:top]
+    return [int(x) for x in c[order]]
 
 
 def transition(prev: int, n: int) -> float:
@@ -228,6 +277,14 @@ def transition(prev: int, n: int) -> float:
     return 30.0             # dowolny skok (np. przewinięcie wielu stron)
 
 
+def _transition_vec(d: np.ndarray, jump: float) -> np.ndarray:
+    t = np.full(d.shape, jump, np.float64)
+    t[(d == 18) | (d == 27) | (d == -9)] = 2.5
+    t[d == 0] = 1.0
+    t[d == 9] = 0.0
+    return t
+
+
 def decode_sequence(all_costs: list[dict[int, np.ndarray]], n_digits: int = 6, top: int = 8,
                     emission_scale: float = 100.0, jump_cost: float | None = None,
                     keep: int = 6) -> list[tuple[int | None, float]]:
@@ -237,13 +294,14 @@ def decode_sequence(all_costs: list[dict[int, np.ndarray]], n_digits: int = 6, t
     strony (+9, 0, +18) + cofnięcie z następnej (-9). Dzięki temu nawet źle odczytany blok
     stron może zostać "przeciągnięty" ciągłością numeracji.
     """
-    trans = transition if jump_cost is None else (
-        lambda p, n: transition(p, n) if transition(p, n) < 6.0 else jump_cost)
+    jump = transition(0, 10 ** 9) if jump_cost is None else jump_cost
     n_pages = len(all_costs)
     ev = [(_evidence_candidates(c, n_digits, top) if c else []) for c in all_costs]
     back: list[dict[int, int | None]] = [{} for _ in range(n_pages)]
-    states: dict[int, float] = {}
+    S_n = np.zeros(0, np.int64)      # stany (numery) po poprzedniej stronie
+    S_c = np.zeros(0, np.float64)    # ich koszty
     prev_k = None
+    n_states = max(keep * 4, 24)
     for k in range(n_pages):
         if not all_costs[k]:
             continue
@@ -251,28 +309,29 @@ def decode_sequence(all_costs: list[dict[int, np.ndarray]], n_digits: int = 6, t
         cand = set(ev[k])
         if k + 1 < n_pages:
             cand |= {c - 9 for c in ev[k + 1][:3]}
-        best_states = sorted(states, key=states.get)[:keep]
-        for st in best_states:
-            base = st + 9 * gap
-            cand |= {base, base - 9, base + 9}
-        cur: dict[int, float] = {}
-        for n in cand:
-            if n < 0:
-                continue
-            e = emission_scale * emission(all_costs[k], n, n_digits)
-            if states:
-                w = 1.0 if gap == 1 else 0.7
-                p, sc = min(((p, s0 + w * trans(p, n - 9 * (gap - 1))) for p, s0 in states.items()),
-                            key=lambda x: x[1])
-                cur[n] = sc + e
-                back[k][n] = p
-            else:
-                cur[n] = e
-                back[k][n] = None
-        # przycinanie: zostaw najlepsze hipotezy
-        states = dict(sorted(cur.items(), key=lambda x: x[1])[:max(keep * 4, 24)])
-        back[k] = {n: back[k][n] for n in states}
+        if len(S_n):
+            best = S_n[np.lexsort((S_n, S_c))[:keep]]
+            for st in best:
+                base = int(st) + 9 * gap
+                cand |= {base, base - 9, base + 9}
+        C = np.array(sorted(n for n in cand if n >= 0), np.int64)
+        if not len(C):
+            continue
+        e = emission_scale * emission_many(all_costs[k], C, n_digits)
+        if len(S_n):
+            w = 1.0 if gap == 1 else 0.7
+            d = (C[:, None] - 9 * (gap - 1)) - S_n[None, :]
+            tot = S_c[None, :] + w * _transition_vec(d, jump)
+            j = tot.argmin(1)
+            cost = tot[np.arange(len(C)), j] + e
+            prevs = S_n[j]
+        else:
+            cost, prevs = e, None
+        order = np.lexsort((C, cost))[:n_states]
+        S_n, S_c = C[order], cost[order]
+        back[k] = {int(C[o]): (int(prevs[o]) if prevs is not None else None) for o in order}
         prev_k = k
+    states = dict(zip(S_n.tolist(), S_c.tolist()))
     out: list[tuple[int | None, float]] = [(None, 9.0)] * n_pages
     n_cur = min(states, key=states.get) if states else None
     for k in range(n_pages - 1, -1, -1):

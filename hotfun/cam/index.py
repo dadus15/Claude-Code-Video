@@ -51,15 +51,75 @@ def analyze_page(prof: Profile, sym: SymbolModel, dig: DigitModel, page) -> Page
     return PageResult(page.t_start, page.t_end, page.n_frames, page.inliers, cls, conf, costs)
 
 
+_WORKER: dict = {}
+WORKER_RAM_MB = 250     # pamięć jednego procesu roboczego (zmierzone ~200 MB + zapas)
+
+
+def free_ram_mb() -> int | None:
+    """Wolna pamięć RAM w MB (Windows/Linux) albo None, gdy nie da się odczytać."""
+    try:
+        if os.name == "nt":
+            import ctypes
+
+            class MS(ctypes.Structure):
+                _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                            ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                            ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                            ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                            ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+            m = MS()
+            m.dwLength = ctypes.sizeof(MS)
+            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+            return int(m.ullAvailPhys // 2 ** 20)
+        return int(os.sysconf("SC_AVPHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") // 2 ** 20)
+    except Exception:
+        return None
+
+
+def default_workers() -> int:
+    """1,5 x liczba wątków CPU (dekoder ffmpeg i obliczenia nakładają się w czasie, więc nieco
+    więcej procesów niż wątków daje ~95% zajętości procesora), ale nie więcej, niż zmieści RAM."""
+    cpu = os.cpu_count() or 2
+    n = max(1, int(round(cpu * 1.5)))
+    ram = free_ram_mb()
+    if ram is not None:
+        n = min(n, max(1, (ram - 800) // WORKER_RAM_MB))
+    return int(n)
+
+
+def _boost_priority() -> None:
+    """Priorytet "powyżej normalnego" dla procesu roboczego i jego ffmpeg (Windows)."""
+    from .. import video as _video
+    _video.HIGH_PRIORITY = True
+    if os.name == "nt":
+        try:
+            import ctypes
+            k32 = ctypes.windll.kernel32
+            k32.SetPriorityClass(k32.GetCurrentProcess(), 0x00008000)   # ABOVE_NORMAL_PRIORITY_CLASS
+        except Exception:
+            pass
+
+
+def _worker_state(profile_dir: str):
+    """Profil, modele i wzorzec SIFT ładowane RAZ na proces (a nie na każdy odcinek)."""
+    st = _WORKER.get(profile_dir)
+    if st is None:
+        cv2.setNumThreads(1)          # jeden wątek na proces: procesów jest tyle, ile wątków CPU
+        _boost_priority()
+        prof = Profile.load(profile_dir)
+        from .align import Aligner
+        st = (prof, SymbolModel.load(prof.model_path("symbols.npz")), DigitModel.load(prof.model_path("digits.npz")),
+              Aligner(prof))
+        _WORKER[profile_dir] = st
+    return st
+
+
 def _segment(path: str, profile_dir: str, start: float, duration: float, keep_until: float,
              pages_dir: str | None, seg_id: int = 0, queue=None) -> list[PageResult]:
     """Jeden odcinek nagrania w osobnym procesie. Postęp (co ~0,5 s) trafia do `queue`."""
-    cv2.setNumThreads(1)          # jeden wątek na proces: procesów jest tyle, ile rdzeni
-    prof = Profile.load(profile_dir)
-    sym = SymbolModel.load(prof.model_path("symbols.npz"))
-    dig = DigitModel.load(prof.model_path("digits.npz"))
+    prof, sym, dig, aligner = _worker_state(profile_dir)
     out = []
-    ex = PageExtractor(prof)
+    ex = PageExtractor(prof, aligner)
     ex.decoder_threads = 1
     seg_len = min(keep_until - start, duration)
     last_sent = 0.0
@@ -132,19 +192,22 @@ def merge_observations(obs: list[tuple[np.ndarray, np.ndarray]]) -> tuple[np.nda
 
 
 def index_video(path: str, profile_dir: str, db_path: str | Path, workers: int | None = None,
-                segment_s: float = 120.0, pages_dir: str | None = None,
+                segment_s: float | None = None, pages_dir: str | None = None,
                 progress: Callable[[dict], None] | None = None) -> dict:
     """`progress` dostaje zdarzenia postępu (patrz hotfun.cam.status.ConsoleStatus)."""
     info = probe(path)
     prof = Profile.load(profile_dir)
-    workers = workers or max(1, os.cpu_count() or 2)
+    workers = workers or default_workers()
     # jeden wątek obliczeń na proces (procesów jest tyle, ile rdzeni); inaczej biblioteki
     # numeryczne (OpenBLAS/MKL) uruchamiają własne wątki i procesy wzajemnie się zagłuszają
     for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
         os.environ[var] = "1"
     if pages_dir:
         os.makedirs(pages_dir, exist_ok=True)
-    overlap = 3.0
+    if not segment_s:
+        # ~6 odcinków na proces: wszystkie rdzenie kończą prawie równocześnie (bez bezczynnej końcówki)
+        segment_s = float(np.clip(info.duration / (workers * 6), 30.0, 120.0))
+    overlap = 2.0
     starts = list(np.arange(0.0, info.duration, segment_s))
     jobs = [(float(s), float(min(segment_s + overlap, info.duration - s)), float(s + segment_s)) for s in starts]
     t0 = time.time()
@@ -214,23 +277,28 @@ def index_video(path: str, profile_dir: str, db_path: str | Path, workers: int |
          "|".join(codes_to_text(p.classes[i]) for i in range(9)))
         for pid, (p, (b, c)) in enumerate(zip(pages, seq), 1)])
     merged = 0
+    existing = {}
+    if games:
+        existing = {r[0]: r[1:] for r in db.execute(
+            "SELECT game, codes, conf, n_obs, digit_cost, video_id, page, position, t_start, t_end, frame "
+            "FROM games WHERE game BETWEEN ? AND ?", (min(games), max(games)))}
+    rows = []
     for gnum, g in sorted(games.items()):
         obs = list(g["obs"])
-        prev = db.execute("SELECT codes, conf, n_obs, digit_cost FROM games WHERE game=?", (gnum,)).fetchone()
         pid, pos, ts, te = g["first"]
         loc = (vid, pid0 + pid, pos, ts, te, int(round(ts * info.fps)), float(g["cost"]))
         n_obs = len(obs)
+        prev = existing.get(gnum)
         if prev:   # ta sama gra w innym pliku: scal figury, zostaw lepiej odczytaną lokalizację
             merged += 1
             obs.append(_decode_row(prev[0], prev[1]))
             n_obs += prev[2]
             if prev[3] <= g["cost"]:
-                loc = db.execute("SELECT video_id, page, position, t_start, t_end, frame, digit_cost FROM games "
-                                 "WHERE game=?", (gnum,)).fetchone()
+                loc = (prev[4], prev[5], prev[6], prev[7], prev[8], prev[9], prev[3])
         cls, conf = merge_observations(obs)
-        db.execute("INSERT OR REPLACE INTO games VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                   (gnum, codes_to_text(cls), ",".join(f"{c:.2f}" for c in conf), loc[0], loc[1], loc[2],
-                    loc[3], loc[4], loc[5], n_obs, loc[6]))
+        rows.append((gnum, codes_to_text(cls), ",".join(f"{c:.2f}" for c in conf), loc[0], loc[1], loc[2],
+                     loc[3], loc[4], loc[5], n_obs, loc[6]))
+    db.executemany("INSERT OR REPLACE INTO games VALUES(?,?,?,?,?,?,?,?,?,?,?)", rows)
     db.commit()
     total = db.execute("SELECT COUNT(*), COUNT(DISTINCT video_id) FROM games").fetchone()
     db.close()

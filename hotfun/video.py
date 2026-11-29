@@ -1,15 +1,27 @@
 """Strumieniowe czytanie wideo przez ffmpeg (pamięć stała, niezależna od rozmiaru pliku)."""
 from __future__ import annotations
 
+import os
+import queue
 import re
 import shutil
 import subprocess
+import threading
 from dataclasses import dataclass
 from typing import Iterator
 
 import numpy as np
 
 from .config import Box
+
+
+HIGH_PRIORITY = False   # True: ffmpeg z priorytetem "powyżej normalnego" (Windows)
+
+
+def _popen_kwargs() -> dict:
+    if HIGH_PRIORITY and os.name == "nt":
+        return {"creationflags": getattr(subprocess, "ABOVE_NORMAL_PRIORITY_CLASS", 0x00008000)}
+    return {}
 
 
 def ffmpeg_exe() -> str:
@@ -56,7 +68,8 @@ def probe(path: str) -> VideoInfo:
 
 def iter_samples(path: str, crop: Box, sample_fps: float, start: float = 0.0,
                  duration: float | None = None,
-                 scale: tuple[int, int] | None = None, threads: int = 0) -> Iterator[tuple[float, np.ndarray]]:
+                 scale: tuple[int, int] | None = None, threads: int = 0,
+                 prefetch: int = 8) -> Iterator[tuple[float, np.ndarray]]:
     """Generuje (czas_w_sekundach, wycinek BGR) co 1/sample_fps sekundy.
 
     `scale` = (szer, wys): klatka jest najpierw skalowana do tego rozmiaru, potem przycinana."""
@@ -73,21 +86,54 @@ def iter_samples(path: str, crop: Box, sample_fps: float, start: float = 0.0,
             + f"crop={w}:{h}:{x}:{y}",
             "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
     nbytes = w * h * 3
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=nbytes * 2)
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=nbytes * 2, **_popen_kwargs())
+    # Wątek odbierający klatki z wyprzedzeniem: ffmpeg dekoduje kolejne klatki, gdy Python liczy bieżącą
+    # (bez tego dekoder i obliczenia pracują na zmianę, a rdzenie procesora czekają).
+    frames: queue.Queue = queue.Queue(maxsize=prefetch)
+    stop = threading.Event()
+
+    def reader():
+        try:
+            while not stop.is_set():
+                buf = proc.stdout.read(nbytes)
+                if len(buf) < nbytes:
+                    break
+                while not stop.is_set():
+                    try:
+                        frames.put(buf, timeout=0.2)
+                        break
+                    except queue.Full:
+                        continue
+        finally:
+            # znacznik końca; gdy odbiorca już skończył (kolejka pełna), nie czekamy na niego
+            while True:
+                try:
+                    frames.put(None, timeout=0.2)
+                    break
+                except queue.Full:
+                    if stop.is_set():
+                        break
+
+    th = threading.Thread(target=reader, daemon=True)
+    th.start()
     i = 0
     try:
         while True:
-            buf = proc.stdout.read(nbytes)
-            if len(buf) < nbytes:
+            buf = frames.get()
+            if buf is None:
                 break
             yield start + i / sample_fps, np.frombuffer(buf, np.uint8).reshape(h, w, 3)
             i += 1
     finally:
+        stop.set()
+        if proc.poll() is None:
+            proc.kill()
+        th.join(timeout=5)
         proc.stdout.close()
         err = proc.stderr.read().decode(errors="replace")
         proc.stderr.close()
         rc = proc.wait()
-        if rc not in (0, None) and i == 0:
+        if rc not in (0, None) and i == 0 and not stop.is_set():
             raise RuntimeError(f"ffmpeg zakończył się błędem ({rc}): {err[-800:]}")
 
 

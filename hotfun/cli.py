@@ -466,8 +466,8 @@ def build_parser() -> argparse.ArgumentParser:
     ci.add_argument("--profile", default="profiles/hotfun", help="folder profilu automatu")
     ci.add_argument("--db", default="gry.db", help="wspólna baza gier (pliki są do niej dopisywane)")
     ci.add_argument("--nowa", action="store_true", help="zacznij bazę od zera")
-    ci.add_argument("--workers", type=int, help="liczba procesów (domyślnie rdzenie-1)")
-    ci.add_argument("--segment", type=float, default=120.0, help="długość odcinka na proces [s]")
+    ci.add_argument("--workers", type=int, help="liczba procesów (domyślnie 1,5 x wątki CPU, w granicach wolnego RAM)")
+    ci.add_argument("--segment", type=float, help="długość odcinka [s] (domyślnie dobierana automatycznie)")
     ci.add_argument("--save-pages", help="zapisz wyprostowane obrazy stron do folderu (kontrola)")
     ci.set_defaults(func=cmd_cam_index)
 

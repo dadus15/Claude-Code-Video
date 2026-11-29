@@ -86,7 +86,11 @@ Odstępy, `/` i wielkość liter w zapytaniu nie mają znaczenia.
 - Figury: sprawdzone wzrokowo układy zgadzają się 15/15. Nieczytelne są głównie komórki
   pod odblaskiem i strzałkami (`?` nie liczy się jako niezgodność).
 - 73% gier nie ma żadnej nieczytelnej figury, a 86% ma co najwyżej jedną.
-- Czas: **ok. 5 min na 4 rdzeniach** dla 32 min nagrania (wersja z 29.11: 11 min).
+- Czas: **ok. 6 min na 4 rdzeniach** dla 32 min nagrania (pierwsza wersja: 11 min).
+- Program wykorzystuje cały procesor (zmierzone 91–96% zajętości). Uruchamia 1,5 procesu na każdy
+  wątek CPU, w granicach wolnej pamięci RAM (~250 MB na proces), i nadaje im w Windows priorytet
+  „powyżej normalnego”. Klatki są dekodowane z wyprzedzeniem, równolegle do obliczeń.
+  Liczbę procesów można ustawić ręcznie opcją `--workers N`.
   Filmy w wyższej rozdzielczości są automatycznie skalowane do rozdzielczości profilu.
 
 ---

@@ -38,9 +38,9 @@ def _signature(prof: Profile, small_canvas: np.ndarray) -> np.ndarray:
 class PageExtractor:
     MAX_AVG_FRAMES = 6   # ile klatek strony uśredniać
 
-    def __init__(self, prof: Profile):
+    def __init__(self, prof: Profile, aligner: Aligner | None = None):
         self.prof = prof
-        self.al = Aligner(prof)
+        self.al = aligner or Aligner(prof)
         self.tr = Tracker(self.al)
         S = np.diag([SIG_SCALE, SIG_SCALE, 1.0])
         self.S = S
