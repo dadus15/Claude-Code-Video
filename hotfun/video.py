@@ -55,8 +55,11 @@ def probe(path: str) -> VideoInfo:
 
 
 def iter_samples(path: str, crop: Box, sample_fps: float, start: float = 0.0,
-                 duration: float | None = None) -> Iterator[tuple[float, np.ndarray]]:
-    """Generuje (czas_w_sekundach, wycinek BGR) co 1/sample_fps sekundy."""
+                 duration: float | None = None,
+                 scale: tuple[int, int] | None = None) -> Iterator[tuple[float, np.ndarray]]:
+    """Generuje (czas_w_sekundach, wycinek BGR) co 1/sample_fps sekundy.
+
+    `scale` = (szer, wys): klatka jest najpierw skalowana do tego rozmiaru, potem przycinana."""
     x, y, w, h = crop
     cmd = [ffmpeg_exe(), "-v", "error", "-nostdin"]
     if start > 0:
@@ -64,7 +67,8 @@ def iter_samples(path: str, crop: Box, sample_fps: float, start: float = 0.0,
     if duration is not None:
         cmd += ["-t", f"{duration:.3f}"]
     cmd += ["-i", str(path), "-an", "-sn", "-dn",
-            "-vf", f"fps={sample_fps},crop={w}:{h}:{x}:{y}",
+            "-vf", f"fps={sample_fps}," + (f"scale={scale[0]}:{scale[1]}:flags=area," if scale else "")
+            + f"crop={w}:{h}:{x}:{y}",
             "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
     nbytes = w * h * 3
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=nbytes * 2)

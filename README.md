@@ -61,11 +61,16 @@ Odstępy, `/` i wielkość liter w zapytaniu nie mają znaczenia.
 5. **Indeks** (SQLite) przechowuje każdą grę: numer, 15 figur, czas i klatkę. Gry widziane
    kilka razy są scalane głosowaniem. Wyszukiwanie trwa poniżej sekundy.
 
-### Jakość na nagraniu „150-200 zielona” (32 min)
-- Numery gier: 99,9% stron ma numer spójny z sąsiednimi stronami, a 8/8 ręcznie sprawdzonych stron jest poprawnych.
+### Jakość i wydajność na nagraniu „150-200 zielona” (32 min, 540×960)
+- Zindeksowano **5750 stron i 50 463 gry** (numery 149419–200088, **pokrycie 99,6%**).
+  Brakujące 0,4% to strony widoczne krócej niż ~0,13 s.
+- Numery gier: między kolejnymi stronami występują wyłącznie kroki +9 (następna strona), 0, −9, +18 i +27,
+  bez błędnych skoków. Wszystkie ręcznie sprawdzone strony są poprawne.
 - Figury: sprawdzone wzrokowo układy zgadzają się 15/15. Nieczytelne są głównie komórki
   pod odblaskiem i strzałkami (`?` nie liczy się jako niezgodność).
-- Pominięte strony: ok. 0,3% (strony widoczne krócej niż ~0,13 s).
+- 73% gier nie ma żadnej nieczytelnej figury, a 86% ma co najwyżej jedną.
+- Czas: **11 min na 4 rdzeniach** dla 32 min nagrania (~2,8× szybciej niż czas rzeczywisty).
+  Filmy w wyższej rozdzielczości są automatycznie skalowane do rozdzielczości profilu.
 
 ---
 

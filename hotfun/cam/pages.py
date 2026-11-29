@@ -52,11 +52,20 @@ class PageExtractor:
 
     def iter_pages(self, path: str, start: float = 0.0, duration: float | None = None) -> Iterator[Page]:
         info = probe(path)
+        # klatki skalowane do rozdzielczości klatki wzorcowej (szybciej i spójniej przy filmach HD/4K)
+        rh, rw = self.prof.reference.shape[:2]
+        if (info.width, info.height) != (rw, rh):
+            sw = rw if info.width <= info.height else rh * info.width // info.height
+            sw -= sw % 2
+            sh = int(round(info.height * sw / info.width / 2)) * 2
+        else:
+            sw, sh = info.width, info.height
         prev_sig = None
         run: list[tuple[float, np.ndarray]] = []
         last_t = start
         since_align = 0
-        for t, frame in iter_samples(path, (0, 0, info.width, info.height), self.prof.sample_fps, start, duration):
+        for t, frame in iter_samples(path, (0, 0, sw, sh), self.prof.sample_fps, start, duration,
+                                     scale=(sw, sh) if (sw, sh) != (info.width, info.height) else None):
             frame = frame.copy()
             since_align += 1
             # okresowe odświeżenie dopasowania (kamera w ręku się przesuwa; stare dopasowanie
