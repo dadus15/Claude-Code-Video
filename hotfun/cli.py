@@ -210,6 +210,42 @@ def cmd_sample(a) -> int:
     return 0
 
 
+def cmd_shrink(a) -> int:
+    """Zmniejsza plik do przesłania: mniej kl/s, bez dźwięku. Czasy zostają identyczne,
+    a kl/s oryginału trafia do metadanych, by numery klatek dalej dotyczyły oryginału."""
+    import subprocess
+    from .video import ffmpeg_exe
+    info = probe(a.video)
+    out = a.out or str(Path(a.video).with_name(Path(a.video).stem + "_maly.mp4"))
+    print(f"Oryginał: {info.width}x{info.height} {info.fps:g} kl/s, {fmt_time(info.duration)}. "
+          f"Kodowanie do {a.fps:g} kl/s (postęp poniżej, może potrwać ~godzinę dla wielu godzin nagrania)...")
+    subprocess.run([ffmpeg_exe(), "-v", "error", "-stats", "-y", "-nostdin", "-i", a.video, "-map", "0:v:0",
+                    "-vf", f"fps={a.fps}", "-c:v", "libx264", "-preset", "veryfast", "-crf", str(a.crf),
+                    "-pix_fmt", "yuv420p", "-metadata", f"comment=hotfun_source_fps={info.fps:g}",
+                    "-movflags", "+faststart", out], check=True)
+    print(f"\nGotowe: {out} ({Path(out).stat().st_size / 1e9:.2f} GB, było {Path(a.video).stat().st_size / 1e9:.2f} GB)")
+    return 0
+
+
+def cmd_split(a) -> int:
+    """Dzieli plik bez ponownego kodowania na części o rozmiarze ~--size-gb (do przesyłania po kolei)."""
+    import subprocess
+    from .video import ffmpeg_exe
+    info = probe(a.video)
+    size_gb = Path(a.video).stat().st_size / 1e9
+    seg = a.segment_seconds or max(10.0, info.duration * a.size_gb / size_gb * 0.95)
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    subprocess.run([ffmpeg_exe(), "-v", "error", "-y", "-nostdin", "-i", a.video, "-map", "0", "-c", "copy",
+                    "-f", "segment", "-segment_time", f"{seg:.3f}", "-reset_timestamps", "1",
+                    str(out / ("czesc_%03d" + Path(a.video).suffix))], check=True)
+    parts = sorted(out.glob("czesc_*"))
+    for prt in parts:
+        print(f"  {prt.name}  {prt.stat().st_size / 1e9:.2f} GB")
+    print(f"Podzielono na {len(parts)} części w {out}. Wysyłaj je po kolei.")
+    return 0
+
+
 def cmd_info(a) -> int:
     st = Store(a.db)
     m = st.meta()
@@ -277,6 +313,20 @@ def build_parser() -> argparse.ArgumentParser:
     sm.add_argument("--frames", type=int, default=3, help="ile pełnych klatek PNG zapisać")
     sm.add_argument("--out", default="probka")
     sm.set_defaults(func=cmd_sample)
+
+    sh = sub.add_parser("shrink", help="zmniejsz plik do przesłania (mniej kl/s, bez dźwięku)")
+    sh.add_argument("video")
+    sh.add_argument("--out", help="plik wynikowy (domyślnie <nazwa>_maly.mp4)")
+    sh.add_argument("--fps", type=float, default=10.0, help="kl/s pliku wynikowego (domyślnie 10)")
+    sh.add_argument("--crf", type=int, default=26, help="jakość: mniej = lepiej i większy plik (domyślnie 26)")
+    sh.set_defaults(func=cmd_shrink)
+
+    sp = sub.add_parser("split", help="podziel plik na części bez utraty jakości")
+    sp.add_argument("video")
+    sp.add_argument("--size-gb", type=float, default=7.0, help="przybliżony rozmiar części (domyślnie 7 GB)")
+    sp.add_argument("--segment-seconds", type=float, help=argparse.SUPPRESS)
+    sp.add_argument("--out", default="czesci")
+    sp.set_defaults(func=cmd_split)
 
     n = sub.add_parser("info", help="informacje o indeksie")
     n.add_argument("--db", required=True)

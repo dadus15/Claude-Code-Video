@@ -108,9 +108,9 @@ def index_video(path: str, cfg: Config, db_path: str | Path, workers: int | None
 
     st = Store(db_path, create=True)
     st.save_symbols(g)
-    rows = [(a, b, int(round(a * info.fps)), int(round(b * info.fps))) for a, b, _ in final]
+    rows = [(a, b, int(round(a * info.source_fps)), int(round(b * info.source_fps))) for a, b, _ in final]
     codes = np.stack([c for _, _, c in final]) if final else np.zeros((0, 9, cfg.cells_per_layout), np.int32)
-    st.save_scenes(rows, codes, info.fps)
+    st.save_scenes(rows, codes, info.source_fps)
     stats = {"video": str(Path(path).resolve()), "video_size": os.path.getsize(path), "duration": info.duration,
              "width": info.width, "height": info.height, "config": cfg.to_dict(),
              "n_symbols": len(g), "n_samples": int(sum(r["n_samples"] for r in results)),

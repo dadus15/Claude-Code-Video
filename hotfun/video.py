@@ -29,6 +29,11 @@ class VideoInfo:
     height: int
     fps: float
     duration: float
+    source_fps: float = 0.0  # kl/s ORYGINAŁU (gdy plik był zmniejszony poleceniem 'shrink'); do numerów klatek
+
+    def __post_init__(self) -> None:
+        if not self.source_fps:
+            self.source_fps = self.fps
 
 
 def probe(path: str) -> VideoInfo:
@@ -45,7 +50,8 @@ def probe(path: str) -> VideoInfo:
     fps = re.search(r"([\d.]+)\s*fps", vline) or re.search(r"([\d.]+)\s*tbr", vline)
     if not size or not fps:
         raise RuntimeError(f"Brak strumienia wideo w pliku: {path}")
-    return VideoInfo(int(size[1]), int(size[2]), float(fps[1]), duration)
+    src = re.search(r"hotfun_source_fps=([\d.]+)", txt)
+    return VideoInfo(int(size[1]), int(size[2]), float(fps[1]), duration, float(src[1]) if src else 0.0)
 
 
 def iter_samples(path: str, crop: Box, sample_fps: float, start: float = 0.0,

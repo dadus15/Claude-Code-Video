@@ -97,6 +97,18 @@ py -m hotfun sample D:\nagrania\hotfun.mp4 --at 00:10:00 --duration 60 --out pro
 Fragment jest kopiowany bez ponownego kodowania (trwa sekundy). W folderze `probka` powstaną
 `probka.mp4` i `klatka_1..3.png`.
 
+## Przesyłanie dużego pliku (np. Google Drive ma 15 GB miejsca)
+Wariant A: zmniejszenie pliku. Zmniejsza się liczba klatek na sekundę (do 10), dźwięk jest
+usuwany, a rozdzielczość zostaje. Czasy w wynikach są identyczne jak w oryginale, a numery
+klatek nadal odnoszą się do oryginału:
+```
+py -m hotfun shrink "D:\nagrania\hotfun.mp4"
+```
+Wariant B: podział bez utraty jakości na części ~7 GB, wysyłane po kolei:
+```
+py -m hotfun split "D:\nagrania\hotfun.mp4" --size-gb 7 --out czesci
+```
+
 ## Wydajność (zmierzona)
 - Nagranie 1080p, 60 kl/s, 8 Mb/s, 4 rdzenie CPU: **~10× szybciej niż czas rzeczywisty**.
   20 GB przy 8 Mb/s to ~5,5 h wideo, czyli **ok. 30 min** na 4 rdzeniach; na 8–16 rdzeniach proporcjonalnie krócej.

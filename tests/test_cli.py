@@ -46,3 +46,35 @@ def test_sample_command(tmp_path, synth_video):
     assert main(["sample", synth_video.path, "--at", "2", "--duration", "5", "--frames", "2", "--out", str(out)]) == 0
     assert (out / "probka.mp4").stat().st_size > 0
     assert (out / "klatka_1.png").exists() and (out / "klatka_2.png").exists()
+
+
+def test_shrink_keeps_times_and_original_frame_numbers(tmp_path, synth_video, planted_codes):
+    small = tmp_path / "mały.mp4"
+    assert main(["shrink", synth_video.path, "--out", str(small)]) == 0
+    from hotfun.video import probe
+    info = probe(str(small))
+    assert info.fps == 10 and info.source_fps == 25
+    cfgp = tmp_path / "c.json"
+    from hotfun.config import Config
+    Config(layouts=synth.layout_boxes()).save(cfgp)
+    db = tmp_path / "m.db"
+    assert main(["index", str(small), "--config", str(cfgp), "--db", str(db), "--workers", "1"]) == 0
+    from hotfun.query import codes_from_frame
+    from hotfun.store import Store
+    st = Store(db)
+    q = codes_from_frame(synth.render_scene(synth_video.scenes[2]), 5, st.load_codebook(), Config.load(cfgp))
+    hits = st.find(q.codes)
+    assert [(h.scene, h.layout) for h in hits] == [(3, 5), (6, 9)]
+    t0 = synth_video.stops[2][0]
+    assert abs(hits[0].t_start - t0) <= 0.21
+    assert abs(hits[0].frame_start - t0 * 25) <= 6   # numer klatki ORYGINAŁU (25 kl/s)
+
+
+def test_split_parts_rejoin(tmp_path, synth_video):
+    out = tmp_path / "części"
+    assert main(["split", synth_video.path, "--segment-seconds", "6", "--out", str(out)]) == 0
+    parts = sorted(out.glob("czesc_*.mp4"))
+    assert len(parts) >= 3
+    from hotfun.video import probe
+    total = sum(probe(str(p)).duration for p in parts)
+    assert abs(total - probe(synth_video.path).duration) < 0.2
