@@ -38,6 +38,15 @@ def plausible(H: np.ndarray | None, prof: Profile, frame_shape) -> bool:
     return 0.03 * fa < area < 4.0 * fa
 
 
+def screen_scale(prof: Profile, H: np.ndarray) -> float:
+    """Wielkość ekranu automatu w klatce względem klatki wzorcowej (1.0 = tak samo, 0.5 = o połowę mniejszy)."""
+    cw, ch = prof.canvas
+    poly = np.float32([[0, 0], [cw, 0], [cw, ch], [0, ch]]).reshape(-1, 1, 2)
+    a = cv2.contourArea(cv2.perspectiveTransform(poly, np.linalg.inv(H)))
+    a0 = cv2.contourArea(cv2.perspectiveTransform(poly, np.linalg.inv(prof.H_ref)))
+    return float(np.sqrt(max(a, 0.0) / a0)) if a0 > 0 else 0.0
+
+
 class Aligner:
     def __init__(self, prof: Profile, n_features: int = 3000, static_only: bool = False):
         self.prof = prof

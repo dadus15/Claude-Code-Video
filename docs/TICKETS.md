@@ -35,6 +35,9 @@ Każdy ticket ma najpierw test (TDD: red, green, refactor). Testy działają na
 - [x] **K12 Wiele plików w jednej bazie** (cały zbiór ~500 tys. gier w osobnych filmach), scalanie wspólnych gier.
 - [x] **K13 Numery 5- i 6-cyfrowe** (kara za "tusz" poza oknem tekstu przeciw zgubieniu cyfry).
 - [x] **K14 Robak**: symbol `R` (wcześniej roboczo `7`).
+- [x] **K15 Dwie maszyny** (zielona, czerwona): osobne profile i bazy, wybór na starcie / z nazwy pliku.
+- [x] **K16 Profil czerwonej maszyny**: wzorzec, geometria z uśrednienia, model figur (prześwietlenia), model cyfr 1–6 cyfr.
+- [x] **K17 Odporność**: obrót z metadanych telefonu, awaryjne dopasowanie stron, odrzucanie wysp i zbyt małego ekranu.
 - [ ] **K9 Pozostałe filmy**: przesłanie i indeks. Sprawdzić, czy profil pasuje (kadr/rozdzielczość).
 - [ ] **K10 Komórki pod strzałkami `<` `>`**: osobny model dla 2 stale zasłoniętych pozycji.
 - [ ] **K11 Narzędzie do nauki nowego profilu** (inny automat lub kadr) jako polecenie CLI.

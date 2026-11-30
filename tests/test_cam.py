@@ -101,7 +101,7 @@ def test_search_ranking(tmp_path):
 # ---------- prawdziwe strony z nagrania ----------
 @pytest.fixture(scope="module")
 def real():
-    prof = Profile.load(ROOT / "profiles" / "hotfun")
+    prof = Profile.load(ROOT / "profiles" / "zielona")
     sym = SymbolModel.load(prof.model_path("symbols.npz"))
     dig = D.DigitModel.load(prof.model_path("digits.npz"))
     exp = json.loads((DATA / "expected.json").read_text(encoding="utf-8"))
@@ -158,3 +158,33 @@ def test_decode_five_digit_numbers_and_boundary():
     truth = [99950 + 9 * k for k in range(12)]      # przejście 99999 -> 100000 w środku stron
     seq = [s[0] for s in D.decode_sequence([_fake_costs_lengths(n, rng) for n in truth])]
     assert seq == truth
+
+
+# ---------- wybór maszyny ----------
+def test_machine_from_filename_and_paths(monkeypatch):
+    import argparse
+    from hotfun.cli import machine_paths, machines
+    assert {"zielona", "czerwona"} <= set(machines())
+    a = argparse.Namespace(maszyna=None, profile=None, db=None)
+    name, prof, db = machine_paths(a, "D:/nagrania/1-125000 czerwona.mp4")
+    assert name == "czerwona" and prof.endswith("czerwona") and db == "gry_czerwona.db"
+    with pytest.raises(ValueError):
+        machine_paths(argparse.Namespace(maszyna="niebieska", profile=None, db=None))
+
+
+def test_db_belongs_to_one_machine(tmp_path):
+    from hotfun.cam.index import check_machine
+    db = tmp_path / "g.db"
+    check_machine(db, "zielona")
+    check_machine(db, "zielona")          # ta sama maszyna: OK
+    with pytest.raises(ValueError, match="należy do maszyny 'zielona'"):
+        check_machine(db, "czerwona")
+
+
+
+def test_drop_islands_removes_short_outliers_keeps_real_jumps():
+    seq = [100, 109, 118, 222220, 127, 136, 50000, 50009, 50018, 50027, 22214, 22223, 51000, 51009, 51018]
+    out = D.drop_islands(seq)
+    assert out[3] is None and out[10] is None and out[11] is None
+    assert out[6:10] == [50000, 50009, 50018, 50027]          # prawdziwy skok (długi ciąg) zostaje
+    assert [n for n in out if n is not None][:5] == [100, 109, 118, 127, 136]

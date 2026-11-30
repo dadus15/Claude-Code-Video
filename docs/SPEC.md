@@ -13,7 +13,7 @@
 > | Materiał 20 GB | jeden długi film, nagrany tak samo |
 >
 > Architektura trybu kamery (`hotfun/cam`):
-> 1. **Profil automatu** (`profiles/hotfun`): klatka wzorcowa, 4 narożniki siatki, a stąd
+> 1. **Profil automatu** (`profiles/zielona`): klatka wzorcowa, 4 narożniki siatki, a stąd
 >    homografia do płótna kanonicznego 1020×728. Na płótnie są wyznaczone środki 135 komórek
 >    i 9 numerów (z uśrednienia ~370 klatek), a do tego modele figur i cyfr.
 > 2. **Dopasowanie** każdej klatki do wzorca: SIFT + RANSAC, maska płaszczyzny ekranu.
@@ -31,6 +31,14 @@
 >    SQLite: `pages`, `games(game, codes, conf, t_start, frame, ...)`.
 > 8. **Wyszukiwanie:** wektorowe porównanie z wszystkimi grami. Sortowanie: najpierw najmniej
 >    niezgodnych, potem najwięcej zgodnych; `?` nie liczy się jako niezgodność.
+>
+> **Dwie maszyny (30.11):** `zielona` i `czerwona` mają te same figury, ale osobną numerację gier,
+> więc mają osobne profile (`profiles/<maszyna>`: wzorzec, geometria, modele figur i cyfr) oraz osobne bazy
+> (`gry_<maszyna>.db`, z zapisaną maszyną). Maszyna pochodzi z `--maszyna`, z nazwy pliku albo z pytania na starcie.
+> Zabezpieczenia jakości: obrót z metadanych telefonu; dla rozmytej klatki SIFT próbuje innych klatek strony,
+> a ostatecznie (tylko do 1 s po pewnym SIFT i przy stałej skali) bierze dopasowanie ze śledzenia; strony
+> z ekranem < 55% wielkości wzorca są pomijane; krótkie "wyspy" (1–2 strony) z numerem odbiegającym o > 100
+> od obu sąsiednich ciągów są odrzucane.
 >
 > Poniżej: pierwotna specyfikacja trybu nagrania ekranu (nadal dostępny w programie).
 

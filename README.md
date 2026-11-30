@@ -12,16 +12,25 @@ Program w Pythonie, który przegląda nagranie automatu **Hot Fun** i znajduje, 
 Specyfikacja: [docs/SPEC.md](docs/SPEC.md), plan prac: [docs/TICKETS.md](docs/TICKETS.md).
 
 ## Szybki start (nagranie telefonem)
-Cały zbiór (~500 tys. gier) jest podzielony na osobne filmy, z których każdy obejmuje inny zakres
-numerów. Wszystkie pliki trafiają do **jednej wspólnej bazy** (`gry.db`), a kolejne można dopisywać
-w dowolnym momencie.
+Program obsługuje **dwie maszyny**: `zielona` (napis „Play to Win”) i `czerwona` (panel „FINDER”).
+Figury są te same, ale **każda maszyna ma własną numerację gier**, więc ma też **własną bazę**:
+`gry_zielona.db` i `gry_czerwona.db`.
+
+Maszynę program rozpoznaje z nazwy pliku (np. `200-300 zielona.mp4`). Można ją też podać opcją
+`--maszyna`, a gdy się nie da, program **zapyta o nią na starcie**.
 ```
 py -m pip install -r requirements.txt
-py -m hotfun cam-index "D:\nagrania\150-200 zielona.mp4" "D:\nagrania\200-250.mp4" --db gry.db
-py -m hotfun cam-pliki --db gry.db
-py -m hotfun legend
-py -m hotfun cam-search --db gry.db --uklad "S2PZZ 2PR13 A3WPP"
+py -m hotfun cam-index "150-200 zielona.mp4" "200-300 zielona.mp4"
+py -m hotfun cam-index "1-125000 czerwona.mp4"
+py -m hotfun cam-pliki --maszyna zielona
+py -m hotfun cam-search --maszyna czerwona --uklad "S2PZZ 2PR13 A3WPP"
 ```
+- Kolejny film dopisujesz tym samym poleceniem: trafi do bazy swojej maszyny.
+- Ponowne zindeksowanie tego samego pliku zastępuje jego dane. `--nowa` zaczyna bazę od zera.
+- Baza pamięta swoją maszynę: filmu z maszyny czerwonej nie da się przez pomyłkę dopisać do bazy zielonej.
+- Ta sama gra widziana w kilku plikach tej samej maszyny jest scalana, czyli figury łączone głosowaniem.
+- Numery gier mogą mieć od 1 do 6 cyfr.
+- **Masz już bazę `gry.db` z zielonej maszyny?** Zmień jej nazwę na `gry_zielona.db`.
 - W trakcie indeksowania widać **bieżący status**: linię odświeżaną co pół sekundy oraz trwały wpis co 10%:
   ```
     Start: 16 odcinków na 4 procesach (pierwszy wynik pojawi się po kilku sekundach).
@@ -30,7 +39,7 @@ py -m hotfun cam-search --db gry.db --uklad "S2PZZ 2PR13 A3WPP"
     6:51/31:54 [####----------------]  21.5% | stron 1219 | gier ~10971 | nr 149392–160400 | tempo 3.2x | zostało ~7:50
   ```
   Tempo 3.2x oznacza, że program analizuje nagranie 3,2 raza szybciej, niż trwa jego odtwarzanie.
-- Kolejny film dopisujesz tym samym poleceniem `cam-index nowy.mp4 --db gry.db`.
+- Podgląd znalezionej gry zapisuje `cam-game` (patrz niżej).
 - Ponowne zindeksowanie tego samego pliku zastępuje jego dane. `--nowa` zaczyna bazę od zera.
 - Ta sama gra widziana w kilku plikach jest scalana, czyli figury z obu obserwacji są łączone głosowaniem.
 - Obsługiwane są numery 5- i 6-cyfrowe, także przejście 99999 → 100000 na jednej stronie.
@@ -47,7 +56,7 @@ Identycznych (0 niezgodnych figur): 1.  Wyników w rankingu: 1 (do 3 niezgodnych
 ```
 Podgląd znalezionej gry, czyli zapis klatki z zaznaczonym układem i rozpoznanymi kodami:
 ```
-py -m hotfun cam-game --db gry.db --game 155426 --out gra.png
+py -m hotfun cam-game --maszyna zielona --game 155426 --out gra.png
 ```
 
 ### Kody figur
@@ -60,13 +69,13 @@ py -m hotfun cam-game --db gry.db --game 155426 --out gra.png
 | `A` | arbuz | `J` | joker (kolorowy) |
 | `Z` | zielony owoc | `R` | robak (czerwony w złotej obwódce) |
 
-Obrazki figur: [profiles/hotfun/legenda.png](profiles/hotfun/legenda.png). `?` w zapytaniu oznacza dowolną figurę.
+Obrazki figur: [profiles/zielona/legenda.png](profiles/zielona/legenda.png). `?` w zapytaniu oznacza dowolną figurę.
 Odstępy, `/` i wielkość liter w zapytaniu nie mają znaczenia.
 
 ### Jak działa tryb kamery
 1. **Prostowanie obrazu:** ruch kamery jest śledzony w każdej klatce (optical flow na stałych
    elementach ekranu: ramki, strzałki, napisy). Każda strona dostaje pełne, precyzyjne dopasowanie
-   SIFT + MAGSAC do klatki wzorcowej z profilu (`profiles/hotfun`). Śledzenie dostarcza punkt startowy:
+   SIFT + MAGSAC do klatki wzorcowej z profilu (`profiles/zielona`). Śledzenie dostarcza punkt startowy:
    SIFT liczy tylko obszar ekranu i odrzuca pary niezgodne z przewidywaniem. Wynik to widok ekranu
    „z przodu”, niezależny od ruchu ręki i przybliżenia.
 2. **Strony:** program analizuje 15 klatek/s, wykrywa przełączenie strony historii i uśrednia

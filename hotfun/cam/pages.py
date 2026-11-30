@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 
 from ..video import iter_samples, probe
-from .align import Aligner, Tracker
+from .align import Aligner, Tracker, screen_scale
 from .profile import Profile
 
 
@@ -48,6 +48,11 @@ class PageExtractor:
         self.n_sift = 0
         self.decoder_threads = 0   # 0 = ffmpeg sam dobiera; w procesach równoległych 1
         self.sift_every_pages = int(prof.raw.get("sift_every_pages", 1))
+        self.n_fallback = 0         # strony dopasowane awaryjnie (bez SIFT)
+        self.n_fallback_last = 0
+        self.n_too_small = 0        # strony odrzucone: ekran za mały w kadrze
+        self.last_scale = None      # wielkość ekranu przy ostatnim pewnym dopasowaniu SIFT
+        self.min_scale = float(prof.raw.get("min_screen_scale", 0.55))
         self.n_samples = 0          # przeanalizowane klatki
         self.n_noscreen = 0         # klatki, w których nie znaleziono ekranu automatu
         self.on_sample = None       # wywoływane po każdej klatce: on_sample(t)
@@ -76,10 +81,32 @@ class PageExtractor:
         H, inl = self.al.align(mid, H_mid_tr, mid_gray)
         self.n_sift += 1
         if H is None or inl < self.prof.min_inliers:
-            H, inl = self.al.align(mid, None, mid_gray)
-            self.n_sift += 1
+            # rozmyta środkowa klatka: spróbuj innych klatek tej strony (ostrzejszych)
+            for j in sorted(range(len(run)), key=lambda q: abs(q - len(run) // 2))[1:4]:
+                _, f_j, g_j, H_j = run[j]
+                H2, inl2 = self.al.align(f_j, H_j, g_j)
+                self.n_sift += 1
+                if H2 is not None and inl2 >= self.prof.min_inliers:
+                    # przenieś precyzyjne dopasowanie klatki j na środkową przez względny ruch ze śledzenia
+                    H, inl = H2 @ np.linalg.inv(H_j) @ H_mid_tr, inl2
+                    break
+            else:
+                H = None
+        if (H is None or inl < self.prof.min_inliers) and self.tr.inliers >= 3 * self.tr.min_points \
+                and self.tr.since_anchor <= self.prof.sample_fps \
+                and self.last_scale and abs(screen_scale(self.prof, H_mid_tr) / self.last_scale - 1) < 0.10:
+            # ostatnia deska ratunku: dopasowanie ze śledzenia — tylko tuż po pewnym SIFT (<= 1 s)
+            # i gdy kamera się nie oddaliła/nie przybliżyła (wtedy cyfry byłyby nieczytelne)
+            H, inl = H_mid_tr, self.tr.inliers
+            self.n_fallback += 1
         if H is None or inl < self.prof.min_inliers:
             return None
+        scale = screen_scale(self.prof, H)
+        if scale < self.min_scale:       # ekran za mały w kadrze: cyfry i figury nieczytelne
+            self.n_too_small += 1
+            return None
+        self.last_scale = scale if self.n_fallback_last == self.n_fallback else self.last_scale
+        self.n_fallback_last = self.n_fallback
         corr = H @ np.linalg.inv(H_mid_tr)        # poprawka: śledzenie -> precyzyjne dopasowanie
         idx = np.unique(np.linspace(0, len(run) - 1, min(len(run), self.MAX_AVG_FRAMES)).round().astype(int))
         acc = np.zeros(self.prof.canvas[::-1] + (3,), np.float32)

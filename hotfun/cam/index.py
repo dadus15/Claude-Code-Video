@@ -15,7 +15,7 @@ import cv2
 import numpy as np
 
 from ..video import probe
-from .digits import DigitModel, decode_sequence, number_costs
+from .digits import DigitModel, decode_sequence, drop_islands, number_costs
 from .pages import PageExtractor
 from .profile import Profile
 from .symbols import CODES, UNKNOWN, SymbolModel, cell_features, codes_to_text
@@ -140,6 +140,7 @@ def _segment(path: str, profile_dir: str, start: float, duration: float, keep_un
         if pages_dir:
             cv2.imwrite(os.path.join(pages_dir, f"{page.t_start:010.3f}.jpg"), page.image,
                         [cv2.IMWRITE_JPEG_QUALITY, 90])
+            cv2.imwrite(os.path.join(pages_dir, f"{page.t_start:010.3f}_mask.png"), page.valid)
         if queue is not None and time.time() - last_sent > 0.5:
             last_sent = time.time()
             game = decode_sequence([r.digit_costs], max(prof.number_lengths))[0][0] if r.digit_costs else None
@@ -169,6 +170,20 @@ def _decode_row(codes: str, conf: str) -> tuple[np.ndarray, np.ndarray]:
     cls = np.array([LUT.get(ch, UNKNOWN) for ch in codes], np.int32)
     cf = np.array([float(x) for x in conf.split(",")], np.float32) if conf else np.zeros(15, np.float32)
     return cls, cf
+
+
+def check_machine(db_path: str | Path, machine: str) -> None:
+    """Baza należy do jednej maszyny: numery gier różnych maszyn to różne gry."""
+    db = open_db(db_path)
+    row = db.execute("SELECT value FROM meta WHERE key='machine'").fetchone()
+    if row is None:
+        db.execute("INSERT INTO meta VALUES('machine', ?)", (machine,))
+        db.commit()
+    elif row[0] != machine:
+        db.close()
+        raise ValueError(f"Baza {db_path} należy do maszyny '{row[0]}', a wybrano '{machine}'. "
+                         f"Użyj --db gry_{machine}.db.")
+    db.close()
 
 
 def open_db(db_path: str | Path, new: bool = False) -> sqlite3.Connection:
@@ -254,6 +269,8 @@ def index_video(path: str, profile_dir: str, db_path: str | Path, workers: int |
     # numery gier: dekodowanie całej sekwencji stron naraz
     dig = DigitModel.load(prof.model_path("digits.npz"))
     seq = decode_sequence([p.digit_costs for p in pages], max(prof.number_lengths))
+    kept = drop_islands([b for b, _ in seq])
+    seq = [(k, c) if k is not None else (None, c) for k, (_, c) in zip(kept, seq)]
 
     games: dict[int, dict] = {}
     for pid, (p, (base, cost)) in enumerate(zip(pages, seq), 1):

@@ -346,3 +346,33 @@ def decode_sequence(all_costs: list[dict[int, np.ndarray]], n_digits: int = 6, t
                     out[k] = (out[j][0] + 9 * (k - j), 9.0)
                     break
     return out
+
+
+def drop_islands(numbers: list, max_len: int = 2, gap: int = 100) -> list:
+    """Usuwa krótkie "wyspy" (<= max_len stron), których numer odbiega o > gap od OBU sąsiednich
+    fragmentów — to nieczytelne klatki (rozmycie przy przewijaniu), a nie prawdziwe skoki:
+    prawdziwy skok w historii trwa dłużej niż 1–2 strony. Zwraca listę z None dla usuniętych."""
+    out = list(numbers)
+    idx = [k for k, n in enumerate(numbers) if n is not None]
+    runs, i = [], 0                       # ciągi spójnych stron (indeksy w `numbers`)
+    while i < len(idx):
+        j = i
+        while j + 1 < len(idx) and abs(numbers[idx[j + 1]] - numbers[idx[j]]) <= gap:
+            j += 1
+        runs.append(idx[i:j + 1])
+        i = j + 1
+    long_runs = [r for r in range(len(runs)) if len(runs[r]) > max_len]
+    for r in range(len(runs)):
+        run = runs[r]
+        if len(run) > max_len:
+            continue
+        # punkty odniesienia: najbliższe DŁUGIE (wiarygodne) ciągi przed i po wyspie
+        prev = [q for q in long_runs if q < r]
+        nxt = [q for q in long_runs if q > r]
+        if not prev or not nxt:
+            continue
+        before, after = numbers[runs[prev[-1]][-1]], numbers[runs[nxt[0]][0]]
+        if all(abs(numbers[k] - before) > gap and abs(numbers[k] - after) > gap for k in run):
+            for k in run:
+                out[k] = None
+    return out

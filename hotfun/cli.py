@@ -256,13 +256,62 @@ def cmd_split(a) -> int:
 
 
 # ================================================================ tryb kamery (nagranie telefonem)
+PROFILES = Path(__file__).resolve().parent.parent / "profiles"
+
+
+def machines() -> list[str]:
+    """Dostępne maszyny = foldery profili z plikiem profile.json."""
+    if not PROFILES.exists():
+        return []
+    return sorted(p.name for p in PROFILES.iterdir() if (p / "profile.json").exists())
+
+
+def choose_machine(a, hint: str | None = None) -> str:
+    """Maszyna: z --maszyna, z nazwy pliku wideo (np. '... zielona.mp4'), albo pytanie na starcie."""
+    ms = machines()
+    if getattr(a, "maszyna", None):
+        if a.maszyna not in ms:
+            raise ValueError(f"Nieznana maszyna '{a.maszyna}'. Dostępne: {', '.join(ms)}")
+        return a.maszyna
+    if hint:
+        found = [m for m in ms if m.lower() in Path(hint).name.lower()]
+        if len(found) == 1:
+            return found[0]
+    if not sys.stdin.isatty():
+        raise ValueError(f"Podaj maszynę: --maszyna {'|'.join(ms)}")
+    print("Wybierz maszynę:")
+    for i, m in enumerate(ms, 1):
+        print(f"  {i}) {m}")
+    while True:
+        ans = input("Numer lub nazwa maszyny: ").strip().lower()
+        if ans.isdigit() and 1 <= int(ans) <= len(ms):
+            return ms[int(ans) - 1]
+        if ans in ms:
+            return ans
+        print("Nie ma takiej maszyny, spróbuj jeszcze raz.")
+
+
+def machine_paths(a, hint: str | None = None) -> tuple[str, str, str]:
+    """(maszyna, folder profilu, plik bazy)."""
+    if getattr(a, "profile", None):
+        prof = a.profile
+        name = Path(prof).name
+    else:
+        name = choose_machine(a, hint)
+        prof = str(PROFILES / name)
+    db = getattr(a, "db", None) or f"gry_{name}.db"
+    return name, prof, db
+
 def cmd_cam_index(a) -> int:
-    from .cam.index import index_video, open_db
+    from .cam.index import check_machine, index_video, open_db
     from .cam.status import ConsoleStatus
     status = ConsoleStatus()
-    db = a.db
+    machine, profile, db = machine_paths(a, a.video[0])
+    a.profile = profile
+    print(f"Maszyna: {machine}   profil: {profile}   baza: {db}")
     if a.nowa:
         open_db(db, new=True).close()
+    check_machine(db, machine)
     for n, video in enumerate(a.video, 1):
         info = probe(video)
         print(f"[{n}/{len(a.video)}] {video}  {info.width}x{info.height}  {info.fps:g} kl/s  "
@@ -293,6 +342,7 @@ def _print_files(db) -> None:
 
 
 def cmd_cam_files(a) -> int:
+    _, _, a.db = machine_paths(a)
     _print_files(a.db)
     return 0
 
@@ -309,6 +359,10 @@ def _print_grid(codes: str, ref: str | None = None) -> None:
 
 def cmd_cam_search(a) -> int:
     from .cam.index import search
+    _, _, a.db = machine_paths(a)
+    if not Path(a.db).exists():
+        print(f"Brak bazy {a.db}. Najpierw zindeksuj film tej maszyny (cam-index).", file=sys.stderr)
+        return 2
     from .cam.symbols import codes_to_text, parse_query
     q = parse_query(a.uklad)
     qtxt = codes_to_text(q)
@@ -339,6 +393,7 @@ def cmd_cam_search(a) -> int:
 
 def cmd_cam_game(a) -> int:
     from .cam.index import game_info
+    _, a.profile, a.db = machine_paths(a)
     r = game_info(a.db, a.game)
     if not r:
         print(f"Brak gry {a.game} w indeksie.", file=sys.stderr)
@@ -352,7 +407,7 @@ def cmd_cam_game(a) -> int:
     if a.video:
         from .cam.align import Aligner
         from .cam.profile import Profile
-        prof = Profile.load(a.profile or "profiles/hotfun")
+        prof = Profile.load(a.profile)
         img = read_frame(a.video, (ts + te) / 2)
         al = Aligner(prof)
         H, inl = al.align(img)
@@ -386,7 +441,7 @@ def cmd_legend(a) -> int:
     print("Kody figur (wpisuj 15 znaków: 3 wiersze po 5, odstępy i '/' dowolne, '?' = dowolna figura):")
     for k, v in SYMBOLS.items():
         print(f"   {k}  {v}")
-    leg = Path(a.profile) / "legenda.png"
+    leg = PROFILES / (a.maszyna or "zielona") / "legenda.png"
     if leg.exists():
         print(f"Obrazki figur: {leg}")
     return 0
@@ -477,8 +532,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     ci = sub.add_parser("cam-index", help="[telefon] zindeksuj nagranie automatu: numery gier + figury")
     ci.add_argument("video", nargs="+", help="jeden lub wiele plików wideo (każdy to inny zakres gier)")
-    ci.add_argument("--profile", default="profiles/hotfun", help="folder profilu automatu")
-    ci.add_argument("--db", default="gry.db", help="wspólna baza gier (pliki są do niej dopisywane)")
+    ci.add_argument("--maszyna", help="zielona / czerwona (domyślnie z nazwy pliku albo pytanie)")
+    ci.add_argument("--profile", help="folder profilu (zamiast --maszyna)")
+    ci.add_argument("--db", help="baza gier maszyny (domyślnie gry_<maszyna>.db; pliki są do niej dopisywane)")
     ci.add_argument("--nowa", action="store_true", help="zacznij bazę od zera")
     ci.add_argument("--workers", type=int, help="liczba procesów (domyślnie 1,5 x wątki CPU, w granicach wolnego RAM)")
     ci.add_argument("--segment", type=float, help="długość odcinka [s] (domyślnie dobierana automatycznie)")
@@ -486,7 +542,8 @@ def build_parser() -> argparse.ArgumentParser:
     ci.set_defaults(func=cmd_cam_index)
 
     cs = sub.add_parser("cam-search", help="[telefon] znajdź układ wpisany kodami figur")
-    cs.add_argument("--db", required=True)
+    cs.add_argument("--maszyna", help="zielona / czerwona (domyślnie pytanie)")
+    cs.add_argument("--db", help="baza gier (domyślnie gry_<maszyna>.db)")
     cs.add_argument("--uklad", required=True, help="15 kodów, np. 'S2PZZ 2PR13 A3WPP' (patrz: legend)")
     cs.add_argument("--limit", type=int, default=20)
     cs.add_argument("--max-niezgodnych", type=int, default=3, help="pokaż wyniki z maks. tyloma niezgodnymi figurami")
@@ -494,19 +551,21 @@ def build_parser() -> argparse.ArgumentParser:
     cs.set_defaults(func=cmd_cam_search)
 
     cg = sub.add_parser("cam-game", help="[telefon] pokaż grę o danym numerze (+ podgląd klatki)")
-    cg.add_argument("--db", required=True)
+    cg.add_argument("--maszyna", help="zielona / czerwona (domyślnie pytanie)")
+    cg.add_argument("--db", help="baza gier (domyślnie gry_<maszyna>.db)")
     cg.add_argument("--game", type=int, required=True)
     cg.add_argument("--video", help="plik wideo (domyślnie ten zapisany w bazie), by zapisać podgląd")
-    cg.add_argument("--profile", help="folder profilu (domyślnie z indeksu)")
+    cg.add_argument("--profile", help="folder profilu (zamiast --maszyna)")
     cg.add_argument("--out", help="plik podglądu (domyślnie gra_<nr>.png)")
     cg.set_defaults(func=cmd_cam_game)
 
     cf = sub.add_parser("cam-pliki", help="[telefon] jakie pliki i zakresy numerów są w bazie")
-    cf.add_argument("--db", default="gry.db")
+    cf.add_argument("--maszyna", help="zielona / czerwona (domyślnie pytanie)")
+    cf.add_argument("--db", help="baza gier (domyślnie gry_<maszyna>.db)")
     cf.set_defaults(func=cmd_cam_files)
 
     lg = sub.add_parser("legend", help="[telefon] kody figur do wpisywania")
-    lg.add_argument("--profile", default="profiles/hotfun")
+    lg.add_argument("--maszyna", help="zielona / czerwona")
     lg.set_defaults(func=cmd_legend)
 
     n = sub.add_parser("info", help="informacje o indeksie")
