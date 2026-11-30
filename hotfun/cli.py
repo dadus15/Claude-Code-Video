@@ -211,18 +211,27 @@ def cmd_sample(a) -> int:
 
 
 def cmd_shrink(a) -> int:
-    """Zmniejsza plik do przesłania: mniej kl/s, bez dźwięku. Czasy zostają identyczne,
-    a kl/s oryginału trafia do metadanych, by numery klatek dalej dotyczyły oryginału."""
+    """Zmniejsza plik: rozdzielczość, w której program i tak analizuje obraz (domyślnie szerokość 540
+    przy filmie pionowym), bez dźwięku, ta sama liczba klatek/s. Czasy w wynikach zostają identyczne."""
     import subprocess
     from .video import ffmpeg_exe
     info = probe(a.video)
     out = a.out or str(Path(a.video).with_name(Path(a.video).stem + "_maly.mp4"))
-    print(f"Oryginał: {info.width}x{info.height} {info.fps:g} kl/s, {fmt_time(info.duration)}. "
-          f"Kodowanie do {a.fps:g} kl/s (postęp poniżej, może potrwać ~godzinę dla wielu godzin nagrania)...")
-    subprocess.run([ffmpeg_exe(), "-v", "error", "-stats", "-y", "-nostdin", "-i", a.video, "-map", "0:v:0",
-                    "-vf", f"fps={a.fps}", "-c:v", "libx264", "-preset", "veryfast", "-crf", str(a.crf),
-                    "-pix_fmt", "yuv420p", "-metadata", f"comment=hotfun_source_fps={info.fps:g}",
-                    "-movflags", "+faststart", out], check=True)
+    fps = a.fps or info.fps
+    if fps < 25:
+        print("UWAGA: mniej niż 25 klatek/s grozi pominięciem stron widocznych ~0,2 s.", file=sys.stderr)
+    short = min(info.width, info.height)
+    vf = [f"fps={fps:g}"] if a.fps else []
+    if a.szer and short > a.szer:   # krótszy bok -> a.szer (np. 1080x1920 -> 540x960)
+        vf.append(f"scale={'%d:-2' % a.szer if info.width <= info.height else '-2:%d' % a.szer}:flags=area")
+    print(f"Oryginał: {info.width}x{info.height} {info.fps:g} kl/s, {fmt_time(info.duration)}. Kodowanie "
+          f"(postęp poniżej, dla wielu godzin nagrania to może potrwać ponad godzinę)...")
+    cmd = [ffmpeg_exe(), "-v", "error", "-stats", "-y", "-nostdin", "-i", a.video, "-map", "0:v:0"]
+    if vf:
+        cmd += ["-vf", ",".join(vf)]
+    cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", str(a.crf), "-pix_fmt", "yuv420p",
+            "-metadata", f"comment=hotfun_source_fps={info.fps:g}", "-movflags", "+faststart", out]
+    subprocess.run(cmd, check=True)
     print(f"\nGotowe: {out} ({Path(out).stat().st_size / 1e9:.2f} GB, było {Path(a.video).stat().st_size / 1e9:.2f} GB)")
     return 0
 
@@ -447,11 +456,12 @@ def build_parser() -> argparse.ArgumentParser:
     sm.add_argument("--out", default="probka")
     sm.set_defaults(func=cmd_sample)
 
-    sh = sub.add_parser("shrink", help="zmniejsz plik do przesłania (mniej kl/s, bez dźwięku)")
+    sh = sub.add_parser("shrink", help="zmniejsz plik (rozdzielczość analizy 540, bez dźwięku)")
     sh.add_argument("video")
     sh.add_argument("--out", help="plik wynikowy (domyślnie <nazwa>_maly.mp4)")
-    sh.add_argument("--fps", type=float, default=10.0, help="kl/s pliku wynikowego (domyślnie 10)")
-    sh.add_argument("--crf", type=int, default=26, help="jakość: mniej = lepiej i większy plik (domyślnie 26)")
+    sh.add_argument("--fps", type=float, help="kl/s pliku wynikowego (domyślnie jak w oryginale; nie mniej niż 25)")
+    sh.add_argument("--szer", type=int, default=540, help="krótszy bok obrazu w pikselach (domyślnie 540; 0 = bez zmian)")
+    sh.add_argument("--crf", type=int, default=22, help="jakość: mniej = lepiej i większy plik (domyślnie 22)")
     sh.set_defaults(func=cmd_shrink)
 
     sp = sub.add_parser("split", help="podziel plik na części bez utraty jakości")

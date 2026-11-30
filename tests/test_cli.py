@@ -50,7 +50,7 @@ def test_sample_command(tmp_path, synth_video):
 
 def test_shrink_keeps_times_and_original_frame_numbers(tmp_path, synth_video, planted_codes):
     small = tmp_path / "mały.mp4"
-    assert main(["shrink", synth_video.path, "--out", str(small)]) == 0
+    assert main(["shrink", synth_video.path, "--out", str(small), "--fps", "10", "--szer", "0"]) == 0
     from hotfun.video import probe
     info = probe(str(small))
     assert info.fps == 10 and info.source_fps == 25
@@ -78,3 +78,15 @@ def test_split_parts_rejoin(tmp_path, synth_video):
     from hotfun.video import probe
     total = sum(probe(str(p)).duration for p in parts)
     assert abs(total - probe(synth_video.path).duration) < 0.2
+
+
+def test_shrink_defaults_scale_portrait_keep_fps(tmp_path):
+    import subprocess
+    src = tmp_path / "pion.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=1080x1920:rate=30:duration=2",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", str(src)], check=True)
+    out = tmp_path / "maly.mp4"
+    assert main(["shrink", str(src), "--out", str(out)]) == 0
+    from hotfun.video import probe
+    info = probe(str(out))
+    assert (info.width, info.height) == (540, 960) and info.fps == 30

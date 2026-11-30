@@ -186,14 +186,21 @@ py -m hotfun sample D:\nagrania\hotfun.mp4 --at 00:10:00 --duration 60 --out pro
 Fragment jest kopiowany bez ponownego kodowania (trwa sekundy). W folderze `probka` powstaną
 `probka.mp4` i `klatka_1..3.png`.
 
-## Przesyłanie dużego pliku (np. Google Drive ma 15 GB miejsca)
-Wariant A: zmniejszenie pliku. Zmniejsza się liczba klatek na sekundę (do 10), dźwięk jest
-usuwany, a rozdzielczość zostaje. Czasy w wynikach są identyczne jak w oryginale, a numery
-klatek nadal odnoszą się do oryginału:
+## Przesyłanie dużego pliku / zmniejszanie
+Do analizy nie trzeba niczego kompresować: program czyta duże pliki bezpośrednio. Zmniejszenie
+przydaje się tylko do przesłania lub przechowania pliku. Program i tak analizuje obraz
+w rozdzielczości 540×960, więc zmniejszenie do niej niczego nie pogarsza:
 ```
 py -m hotfun shrink "D:\nagrania\hotfun.mp4"
 ```
-Wariant B: podział bez utraty jakości na części ~7 GB, wysyłane po kolei:
+Domyślnie: krótszy bok 540 px (1080×1920 → 540×960), ta sama liczba klatek/s, bez dźwięku, H.264 CRF 22.
+**Nie zmniejszaj liczby klatek poniżej 25/s:** strony historii bywają widoczne tylko ~0,2 s.
+
+Ustawienia HandBrake dające ten sam efekt: Dimensions 540×960 (Anamorphic: None, Cropping: None),
+Filters wyłączone, Video: H.264 (x264), Framerate „Same as source” + Constant Framerate,
+Constant Quality RF 22, Audio: brak ścieżek.
+
+Podział bez utraty jakości na części ~7 GB:
 ```
 py -m hotfun split "D:\nagrania\hotfun.mp4" --size-gb 7 --out czesci
 ```
