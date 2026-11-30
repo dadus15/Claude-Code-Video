@@ -31,6 +31,18 @@ py -m hotfun cam-search --maszyna czerwona --uklad "S2PZZ 2PR13 A3WPP"
 - Ta sama gra widziana w kilku plikach tej samej maszyny jest scalana, czyli figury łączone głosowaniem.
 - Numery gier mogą mieć od 1 do 6 cyfr.
 - **Masz już bazę `gry.db` z zielonej maszyny?** Zmień jej nazwę na `gry_zielona.db`.
+
+### Bazy na kilku komputerach
+- **Przeniesienie:** skopiuj pliki `gry_zielona.db` i `gry_czerwona.db` do folderu programu na drugim
+  komputerze. Wyszukiwanie działa od razu.
+- **Dalsza analiza na drugim komputerze:** `cam-index "125000-250000 czerwona.mp4"` dopisuje nowy zakres
+  do skopiowanej bazy, a dotychczasowe gry zostają.
+- **Analiza na dwóch komputerach naraz:** każdy komputer indeksuje swoje filmy. Potem jedną bazę dołączasz do drugiej:
+  ```
+  py -m hotfun cam-polacz gry_czerwona_z_pc2.db --maszyna czerwona
+  ```
+  Gry widziane na obu komputerach są scalane. Baz różnych maszyn nie da się połączyć.
+- Podgląd gry (`cam-game`) z bazy z innego komputera wymaga wskazania filmu: `--video "plik.mp4"`.
 - W trakcie indeksowania widać **bieżący status**: linię odświeżaną co pół sekundy oraz trwały wpis co 10%:
   ```
     Start: 16 odcinków na 4 procesach (pierwszy wynik pojawi się po kilku sekundach).

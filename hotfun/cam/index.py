@@ -393,3 +393,58 @@ def list_videos(db_path: str | Path) -> list[tuple]:
     r = db.execute("SELECT name, game_min, game_max, n_games, duration, indexed_at FROM videos ORDER BY game_min").fetchall()
     db.close()
     return r
+
+
+def merge_databases(target: str | Path, source: str | Path) -> dict:
+    """Dołącza bazę `source` (np. z innego komputera) do `target`. Obie muszą dotyczyć tej samej
+    maszyny. Gry obecne w obu bazach są scalane głosowaniem figur (jak przy wielu plikach)."""
+    src = sqlite3.connect(str(source))
+    if not src.execute("SELECT name FROM sqlite_master WHERE name='videos'").fetchone():
+        src.close()
+        raise RuntimeError(f"{source} nie jest bazą gier tego programu.")
+    sm = src.execute("SELECT value FROM meta WHERE key='machine'").fetchone()
+    if sm:
+        check_machine(target, sm[0])
+    db = open_db(target)
+    tm = db.execute("SELECT value FROM meta WHERE key='machine'").fetchone()
+    if tm is None and sm:
+        db.execute("INSERT INTO meta VALUES('machine', ?)", (sm[0],))
+    # pliki wideo: ten sam plik (ścieżka) = ta sama pozycja; inne dopisujemy z nowym id
+    vmap = {}
+    for row in src.execute("SELECT * FROM videos").fetchall():
+        old_id, path = row[0], row[1]
+        hit = db.execute("SELECT id FROM videos WHERE path=?", (path,)).fetchone()
+        if hit:
+            vmap[old_id] = hit[0]
+        else:
+            vmap[old_id] = db.execute("INSERT INTO videos(path, name, duration, fps, n_pages, n_games, game_min, game_max, "
+                                      "indexed_at, index_seconds) VALUES(?,?,?,?,?,?,?,?,?,?)", row[1:]).lastrowid
+    pid0 = db.execute("SELECT COALESCE(MAX(id), 0) FROM pages").fetchone()[0]
+    pages = src.execute("SELECT * FROM pages").fetchall()
+    db.executemany("INSERT INTO pages VALUES(?,?,?,?,?,?,?,?,?,?)",
+                   [(pid0 + r[0], vmap.get(r[1], r[1])) + tuple(r[2:]) for r in pages])
+    existing = {r[0]: r[1:] for r in db.execute("SELECT game, codes, conf, n_obs, digit_cost FROM games")}
+    added = merged = 0
+    rows = []
+    for r in src.execute("SELECT game, codes, conf, video_id, page, position, t_start, t_end, frame, n_obs, digit_cost "
+                         "FROM games"):
+        game, codes, conf, vid, page, pos, ts, te, frame, n_obs, cost = r
+        loc = (vmap.get(vid, vid), pid0 + page, pos, ts, te, frame, cost)
+        prev = existing.get(game)
+        if prev:
+            merged += 1
+            cls, cf = merge_observations([_decode_row(codes, conf), _decode_row(prev[0], prev[1])])
+            codes, conf = codes_to_text(cls), ",".join(f"{c:.2f}" for c in cf)
+            n_obs += prev[2]
+            if prev[3] <= cost:   # zostaw lokalizację lepiej odczytaną
+                loc = db.execute("SELECT video_id, page, position, t_start, t_end, frame, digit_cost FROM games "
+                                 "WHERE game=?", (game,)).fetchone()
+        else:
+            added += 1
+        rows.append((game, codes, conf, loc[0], loc[1], loc[2], loc[3], loc[4], loc[5], n_obs, loc[6]))
+    db.executemany("INSERT OR REPLACE INTO games VALUES(?,?,?,?,?,?,?,?,?,?,?)", rows)
+    db.commit()
+    total = db.execute("SELECT COUNT(*) FROM games").fetchone()[0]
+    db.close()
+    src.close()
+    return {"added": added, "merged": merged, "total": total}

@@ -404,6 +404,9 @@ def cmd_cam_game(a) -> int:
     _print_grid(codes)
     if not a.video and a.out and vpath and Path(vpath).exists():
         a.video = vpath
+    elif not a.video and a.out:
+        print(f"Plik wideo z bazy ({vpath}) nie istnieje na tym komputerze — podaj go: --video \"{vname}\"",
+              file=sys.stderr)
     if a.video:
         from .cam.align import Aligner
         from .cam.profile import Profile
@@ -434,6 +437,20 @@ def sqlite3_meta(db):
     rows = con.execute("SELECT key, value FROM meta").fetchall()
     con.close()
     return rows
+
+
+def cmd_cam_merge(a) -> int:
+    from .cam.index import merge_databases
+    _, _, a.db = machine_paths(a)
+    for src in a.zrodla:
+        if Path(src).resolve() == Path(a.db).resolve():
+            print(f"Pomijam {src}: to ta sama baza.", file=sys.stderr)
+            continue
+        st = merge_databases(a.db, src)
+        print(f"Dołączono {src} do {a.db}: nowych gier {st['added']}, wspólnych (scalonych) {st['merged']}, "
+              f"razem w bazie {st['total']}.")
+    _print_files(a.db)
+    return 0
 
 
 def cmd_legend(a) -> int:
@@ -563,6 +580,12 @@ def build_parser() -> argparse.ArgumentParser:
     cf.add_argument("--maszyna", help="zielona / czerwona (domyślnie pytanie)")
     cf.add_argument("--db", help="baza gier (domyślnie gry_<maszyna>.db)")
     cf.set_defaults(func=cmd_cam_files)
+
+    cm = sub.add_parser("cam-polacz", help="[telefon] dołącz bazę z innego komputera do swojej bazy tej maszyny")
+    cm.add_argument("zrodla", nargs="+", help="plik(i) bazy do dołączenia, np. gry_czerwona_pc2.db")
+    cm.add_argument("--maszyna", help="zielona / czerwona (domyślnie pytanie)")
+    cm.add_argument("--db", help="baza docelowa (domyślnie gry_<maszyna>.db)")
+    cm.set_defaults(func=cmd_cam_merge)
 
     lg = sub.add_parser("legend", help="[telefon] kody figur do wpisywania")
     lg.add_argument("--maszyna", help="zielona / czerwona")

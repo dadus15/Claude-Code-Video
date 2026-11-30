@@ -188,3 +188,29 @@ def test_drop_islands_removes_short_outliers_keeps_real_jumps():
     assert out[3] is None and out[10] is None and out[11] is None
     assert out[6:10] == [50000, 50009, 50018, 50027]          # prawdziwy skok (długi ciąg) zostaje
     assert [n for n in out if n is not None][:5] == [100, 109, 118, 127, 136]
+
+
+def test_merge_databases_from_another_pc(tmp_path):
+    from hotfun.cam.index import check_machine, merge_databases, open_db
+
+    def make(path, video, games):
+        check_machine(path, "czerwona")
+        db = open_db(path)
+        vid = db.execute("INSERT INTO videos(path, name) VALUES(?, ?)", (video, Path(video).name)).lastrowid
+        db.execute("INSERT INTO pages(id, video_id, t_start) VALUES(1, ?, 0)", (vid,))
+        db.executemany("INSERT INTO games VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                       [(g, c, ",".join(["0.50"] * 15), vid, 1, 1, 1.0, 2.0, 30, 1, 0.1) for g, c in games])
+        db.commit(); db.close()
+
+    a, b = tmp_path / "pc1.db", tmp_path / "pc2.db"
+    make(a, "C:/a/1-125000 czerwona.mp4", [(1, "WWWWWWWWWWWWWWW"), (125000, "CCCCCCCCCCCCCCC")])
+    make(b, "D:/b/125000-250000 czerwona.mp4", [(125000, "CCCCCCCCCCCCCC?"), (250000, "SSSSSSSSSSSSSSS")])
+    st = merge_databases(a, b)
+    assert st == {"added": 1, "merged": 1, "total": 3}
+    con = sqlite3.connect(a)
+    assert con.execute("SELECT codes FROM games WHERE game=125000").fetchone()[0] == "CCCCCCCCCCCCCCC"
+    assert con.execute("SELECT COUNT(*) FROM videos").fetchone()[0] == 2
+    con.close()
+    check_machine(tmp_path / "z.db", "zielona")
+    with pytest.raises(ValueError):
+        merge_databases(tmp_path / "z.db", a)      # innej maszyny nie wolno dołączyć
