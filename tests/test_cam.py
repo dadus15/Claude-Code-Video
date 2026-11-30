@@ -214,3 +214,26 @@ def test_merge_databases_from_another_pc(tmp_path):
     check_machine(tmp_path / "z.db", "zielona")
     with pytest.raises(ValueError):
         merge_databases(tmp_path / "z.db", a)      # innej maszyny nie wolno dołączyć
+
+
+# ---------- maszyny z innym zestawem figur (Blazing) ----------
+def test_machine_specific_symbol_codes():
+    prof = Profile.load(ROOT / "profiles" / "blazing")
+    codes = list(prof.symbols)
+    assert codes == ["W", "C", "P", "S", "A", "K", "G", "7"]
+    q = parse_query("WCPSA KG7?? ?????", codes)
+    assert codes_to_text(q, codes) == "WCPSAKG7???????"
+    with pytest.raises(ValueError):
+        parse_query("WCPSA KG7D1 22222", codes)          # D, 1, 2 nie istnieją w Blazing
+    m = SymbolModel.load(prof.model_path("symbols.npz"))
+    assert m.codes == codes and m.row_weight > 0
+
+
+def test_symbol_model_row_features():
+    rng = np.random.default_rng(0)
+    F = rng.random((60, 5)).astype(np.float32)
+    rows = np.repeat([0, 1, 2], 20)
+    y = np.array([0, 1] * 30)
+    m = SymbolModel.fit(F, y, per_class=2, codes=["X", "Y"], rows=rows, row_weight=0.5)
+    assert m.centroids.shape[1] == 5 + 3
+    assert m.with_rows(F[:4], rows[:4]).shape == (4, 8)

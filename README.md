@@ -12,9 +12,13 @@ Program w Pythonie, który przegląda nagranie automatu **Hot Fun** i znajduje, 
 Specyfikacja: [docs/SPEC.md](docs/SPEC.md), plan prac: [docs/TICKETS.md](docs/TICKETS.md).
 
 ## Szybki start (nagranie telefonem)
-Program obsługuje **dwie maszyny**: `zielona` (napis „Play to Win”) i `czerwona` (panel „FINDER”).
-Figury są te same, ale **każda maszyna ma własną numerację gier**, więc ma też **własną bazę**:
-`gry_zielona.db` i `gry_czerwona.db`.
+Program obsługuje **trzy maszyny**:
+- `zielona`: Hot Fun, napis „Play to Win”,
+- `czerwona`: Hot Fun, panel „FINDER”,
+- `blazing`: gra **Blazing Hot**, obudowa „ENERGY”, **inne figury** (patrz niżej).
+
+**Każda maszyna ma własną numerację gier**, więc ma też **własną bazę**: `gry_zielona.db`, `gry_czerwona.db`
+i `gry_blazing.db`.
 
 Maszynę program rozpoznaje z nazwy pliku (np. `200-300 zielona.mp4`). Można ją też podać opcją
 `--maszyna`, a gdy się nie da, program **zapyta o nią na starcie**.
@@ -71,7 +75,19 @@ Podgląd znalezionej gry, czyli zapis klatki z zaznaczonym układem i rozpoznany
 py -m hotfun cam-game --maszyna zielona --game 155426 --out gra.png
 ```
 
-### Kody figur
+### Kody figur — Blazing Hot (`--maszyna blazing`)
+| Kod | Figura | Kod | Figura |
+|---|---|---|---|
+| `W` | wiśnie | `A` | arbuz (przekrój: czerwony środek, skórka) |
+| `C` | cytryna (owalna, bez listka) | `K` | winogrona (kiść) |
+| `P` | pomarańcza (okrągła, z listkiem) | `G` | gwiazda |
+| `S` | śliwka (gładki niebieski owal) | `7` | siódemka |
+
+Obrazki: [profiles/blazing/legenda.png](profiles/blazing/legenda.png), z przykładami z górnego, środkowego i dolnego rzędu.
+**Uwaga:** w dolnym rzędzie ekran jest prześwietlony. Pomarańcza wygląda tam na **żółtą**, ale ma zielony listek,
+a cytryna jest prawie **biała**. Program rozróżnia je po kształcie i listku, a nie po samym kolorze.
+
+### Kody figur — Hot Fun (zielona, czerwona)
 | Kod | Figura | Kod | Figura |
 |---|---|---|---|
 | `W` | wiśnie | `D` | dzwonek |

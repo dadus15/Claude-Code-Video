@@ -358,14 +358,15 @@ def _print_grid(codes: str, ref: str | None = None) -> None:
 
 
 def cmd_cam_search(a) -> int:
-    from .cam.index import search
+    from .cam.index import db_codes, search
     _, _, a.db = machine_paths(a)
     if not Path(a.db).exists():
         print(f"Brak bazy {a.db}. Najpierw zindeksuj film tej maszyny (cam-index).", file=sys.stderr)
         return 2
     from .cam.symbols import codes_to_text, parse_query
-    q = parse_query(a.uklad)
-    qtxt = codes_to_text(q)
+    alphabet = db_codes(a.db)
+    q = parse_query(a.uklad, alphabet)
+    qtxt = codes_to_text(q, alphabet)
     print("Szukany układ:")
     _print_grid(qtxt)
     hits = search(a.db, q, limit=a.limit, max_mismatches=a.max_niezgodnych)
@@ -454,11 +455,13 @@ def cmd_cam_merge(a) -> int:
 
 
 def cmd_legend(a) -> int:
-    from .cam.symbols import SYMBOLS
-    print("Kody figur (wpisuj 15 znaków: 3 wiersze po 5, odstępy i '/' dowolne, '?' = dowolna figura):")
-    for k, v in SYMBOLS.items():
+    from .cam.profile import Profile
+    name = choose_machine(a)
+    sy = Profile.load(PROFILES / name).symbols
+    print(f"Kody figur — maszyna {name} (wpisuj 15 znaków: 3 wiersze po 5, odstępy i '/' dowolne, '?' = dowolna):")
+    for k, v in sy.items():
         print(f"   {k}  {v}")
-    leg = PROFILES / (a.maszyna or "zielona") / "legenda.png"
+    leg = PROFILES / name / "legenda.png"
     if leg.exists():
         print(f"Obrazki figur: {leg}")
     return 0

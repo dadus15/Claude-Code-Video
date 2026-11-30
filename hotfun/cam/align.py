@@ -63,8 +63,28 @@ class Aligner:
             sm = cv2.warpPerspective(static_mask(prof), np.linalg.inv(prof.H_ref), (g.shape[1], g.shape[0]),
                                      flags=cv2.INTER_NEAREST)
             mask = cv2.bitwise_and(mask, sm)
+        # dopasowanie może być liczone w zmniejszonej skali (szybciej i stabilniej dla filmów HD);
+        # współrzędne zawsze wracają do pełnej rozdzielczości klatki
+        self.s = float(prof.raw.get("align_scale", 1.0))
+        if self.s < 1.0:
+            g = cv2.resize(g, None, fx=self.s, fy=self.s, interpolation=cv2.INTER_AREA)
+            mask = cv2.resize(mask, (g.shape[1], g.shape[0]), interpolation=cv2.INTER_NEAREST)
         self.kr, self.dr = self.sift.detectAndCompute(g, mask)
+        self.kr_pts = np.float32([k.pt for k in self.kr]).reshape(-1, 2) / self.s
         self.matcher = cv2.BFMatcher(cv2.NORM_L2)
+
+    def small(self, gray: np.ndarray) -> np.ndarray:
+        """Szara klatka w skali dopasowania."""
+        if self.s >= 1.0:
+            return gray
+        return cv2.resize(gray, None, fx=self.s, fy=self.s, interpolation=cv2.INTER_AREA)
+
+    @staticmethod
+    def normalize(gray: np.ndarray) -> np.ndarray:
+        """Wyrównanie jasności i kontrastu klatki (odporność śledzenia na migotanie ekranu)."""
+        m, sd = cv2.meanStdDev(gray)
+        g = (gray.astype(np.float32) - float(m[0, 0])) * (48.0 / max(float(sd[0, 0]), 1.0)) + 128.0
+        return np.clip(g, 0, 255).astype(np.uint8)
 
     def align(self, frame: np.ndarray, guess: np.ndarray | None = None,
               gray: np.ndarray | None = None) -> tuple[np.ndarray | None, int]:
@@ -91,6 +111,8 @@ class Aligner:
             x1, y1 = min(gray.shape[1], x1), min(gray.shape[0], y1)
             if x1 - x0 > 50 and y1 - y0 > 50:
                 roi, ox, oy = gray[y0:y1, x0:x1], x0, y0
+        if self.s < 1.0:
+            roi = cv2.resize(roi, None, fx=self.s, fy=self.s, interpolation=cv2.INTER_AREA)
         k, d = self.sift.detectAndCompute(roi, None)
         if d is None or len(k) < 20:
             return None, 0
@@ -98,8 +120,8 @@ class Aligner:
                 if len(p) == 2 and p[0].distance < 0.75 * p[1].distance]
         if len(good) < 12:
             return None, 0
-        src = np.float32([k[m.queryIdx].pt for m in good]) + np.float32([ox, oy])
-        dst = np.float32([self.kr[m.trainIdx].pt for m in good])
+        src = np.float32([k[m.queryIdx].pt for m in good]) / self.s + np.float32([ox, oy])
+        dst = self.kr_pts[[m.trainIdx for m in good]]
         if guess is not None:   # odrzuć pary sprzeczne z przewidywaniem (na płótnie > 25 px)
             a = cv2.perspectiveTransform(src.reshape(-1, 1, 2), guess).reshape(-1, 2)
             b = cv2.perspectiveTransform(dst.reshape(-1, 1, 2), self.prof.H_ref).reshape(-1, 2)
@@ -108,7 +130,7 @@ class Aligner:
                 src, dst = src[ok], dst[ok]
         if len(src) < 12:
             return None, 0
-        H, inl = cv2.findHomography(src, dst, cv2.USAC_MAGSAC, 3.0, maxIters=5000, confidence=0.9999)
+        H, inl = cv2.findHomography(src, dst, cv2.USAC_MAGSAC, 3.0 / self.s, maxIters=5000, confidence=0.9999)
         if H is None:
             return None, 0
         Hc = self.prof.H_ref @ H
@@ -152,6 +174,17 @@ class Tracker:
     def _static_mask(self) -> np.ndarray:
         return static_mask(self.al.prof)
 
+    # --- skala: tracker liczy w zmniejszonej klatce, H na zewnątrz zawsze dla pełnej klatki ---
+    @property
+    def _D(self) -> np.ndarray:
+        return np.diag([self.al.s, self.al.s, 1.0])
+
+    def _to_small(self, H: np.ndarray) -> np.ndarray:      # pełna klatka->płótno  =>  mała klatka->płótno
+        return H @ np.linalg.inv(self._D)
+
+    def _to_full(self, Hs: np.ndarray) -> np.ndarray:
+        return Hs @ self._D
+
     # --- kotwice ---
     def anchor(self, frame: np.ndarray, gray: np.ndarray) -> bool:
         """Pełne dopasowanie SIFT bieżącej klatki (z przewidywaniem, jeśli jest)."""
@@ -162,27 +195,28 @@ class Tracker:
         return self.set_anchor(H, inl, gray)
 
     def set_anchor(self, H: np.ndarray | None, inl: int, gray: np.ndarray) -> bool:
-        """Nowa baza z precyzyjnej homografii. Śledzone punkty zostają (zmienia się tylko baza);
-        nowe punkty są wyszukiwane tylko, gdy jest ich mało."""
+        """Nowa baza z precyzyjnej homografii (pełna klatka). Śledzone punkty zostają (zmienia się
+        tylko baza); nowe punkty są wyszukiwane tylko, gdy jest ich mało."""
         self.since_anchor = 0
         if H is None or inl < self.al.prof.min_inliers:
             self.H = None
             return False
-        self.H_a, self.H, self.inliers, self.prev = H, H, inl, gray
+        g = self.al.normalize(self.al.small(gray))
+        self.H_a, self.H, self.inliers, self.prev = self._to_small(H), H, inl, g
         if self.pts is not None and len(self.pts) >= self.min_points:
             self.pts_a = self.pts.copy()
         else:
             self.pts = np.zeros((0, 2), np.float32)
             self.pts_a = self.pts.copy()
         if len(self.pts) < self.target_points // 2:
-            self._replenish(gray, np.eye(3))
+            self._replenish(g, np.eye(3))
         if len(self.pts) < self.min_points:
             self.pts = self.pts_a = None
         return True
 
     # --- śledzenie ---
     def update(self, frame: np.ndarray, gray: np.ndarray) -> np.ndarray | None:
-        """Homografia klatka -> płótno dla kolejnej klatki (albo None, gdy ekranu nie da się znaleźć)."""
+        """Homografia (pełna) klatka -> płótno dla kolejnej klatki (albo None, gdy ekranu nie ma)."""
         self.since_anchor += 1
         if self.H is None and self._cooldown > 0:      # ekranu nie było przed chwilą: nie licz SIFT w każdej klatce
             self._cooldown -= 1
@@ -192,8 +226,9 @@ class Tracker:
                 return self.H
             self._cooldown = self.retry_after_fail
             return None
-        p1, st, _ = cv2.calcOpticalFlowPyrLK(self.prev, gray, self.pts.reshape(-1, 1, 2), None, **self.LK)
-        p0r, st2, _ = cv2.calcOpticalFlowPyrLK(gray, self.prev, p1, None, **self.LK)
+        g = self.al.normalize(self.al.small(gray))
+        p1, st, _ = cv2.calcOpticalFlowPyrLK(self.prev, g, self.pts.reshape(-1, 1, 2), None, **self.LK)
+        p0r, st2, _ = cv2.calcOpticalFlowPyrLK(g, self.prev, p1, None, **self.LK)
         fb = np.linalg.norm(self.pts - p0r.reshape(-1, 2), axis=1)
         good = (st.ravel() == 1) & (st2.ravel() == 1) & (fb < 1.0)
         if good.sum() < self.min_points:
@@ -202,22 +237,22 @@ class Tracker:
         M, inl = cv2.findHomography(a, b, cv2.RANSAC, 2.0)
         if M is None or int(inl.sum()) < self.min_points:
             return self.H if self.anchor(frame, gray) else None
-        Hn = self.H_a @ np.linalg.inv(M) if abs(np.linalg.det(M)) > 1e-9 else None
+        Hn = self._to_full(self.H_a @ np.linalg.inv(M)) if abs(np.linalg.det(M)) > 1e-9 else None
         if not plausible(Hn, self.al.prof, gray.shape):
             return self.H if self.anchor(frame, gray) else None
         keep = inl.ravel().astype(bool)
         self.pts_a, self.pts = a[keep], b[keep]
         self.H = Hn
         self.inliers = int(keep.sum())
-        self.prev = gray
+        self.prev = g
         if len(self.pts) < self.target_points // 2:
-            self._replenish(gray, M)
+            self._replenish(g, M)
         return self.H
 
     def _replenish(self, gray: np.ndarray, M: np.ndarray) -> None:
-        """Nowe punkty na stałych elementach ekranu, szukane tylko w obszarze ekranu.
+        """Nowe punkty na stałych elementach ekranu (w małej klatce `gray`), tylko w obszarze ekranu.
         Ich położenie w klatce kotwicy daje odwrotna homografia M (kotwica -> bieżąca klatka)."""
-        Hinv = np.linalg.inv(self.H)
+        Hinv = np.linalg.inv(self._to_small(self.H))
         cw, ch = self.al.prof.canvas
         q = cv2.perspectiveTransform(np.float32([[0, 0], [cw, 0], [cw, ch], [0, ch]]).reshape(-1, 1, 2), Hinv)
         q = q.reshape(-1, 2)

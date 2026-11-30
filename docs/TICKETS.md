@@ -38,6 +38,8 @@ Każdy ticket ma najpierw test (TDD: red, green, refactor). Testy działają na
 - [x] **K15 Dwie maszyny** (zielona, czerwona): osobne profile i bazy, wybór na starcie / z nazwy pliku.
 - [x] **K16 Profil czerwonej maszyny**: wzorzec, geometria z uśrednienia, model figur (prześwietlenia), model cyfr 1–6 cyfr.
 - [x] **K17 Odporność**: obrót z metadanych telefonu, awaryjne dopasowanie stron, odrzucanie wysp i zbyt małego ekranu.
+- [x] **K18 Blazing Hot**: profil HD, własne figury, skalowane śledzenie z wyrównaniem jasności,
+  model figur zależny od rzędu (prześwietlenie), kontrola wzrokowa na niewidzianych stronach.
 - [ ] **K9 Pozostałe filmy**: przesłanie i indeks. Sprawdzić, czy profil pasuje (kadr/rozdzielczość).
 - [ ] **K10 Komórki pod strzałkami `<` `>`**: osobny model dla 2 stale zasłoniętych pozycji.
 - [ ] **K11 Narzędzie do nauki nowego profilu** (inny automat lub kadr) jako polecenie CLI.

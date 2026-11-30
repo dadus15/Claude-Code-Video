@@ -43,6 +43,13 @@ class Profile:
                    float(d["sample_fps"]), float(d["change_threshold"]), int(d["min_page_samples"]),
                    int(d["min_inliers"]), tuple(d.get("number_lengths", (5, 6))), d)
 
+    @property
+    def symbols(self) -> dict:
+        """Kody i nazwy figur tej maszyny (profil może mieć własny zestaw; domyślnie Hot Fun)."""
+        from .symbols import SYMBOLS
+        sy = self.raw.get("symbols")
+        return {k: v for k, v in sy} if sy else dict(SYMBOLS)
+
     def model_path(self, name: str) -> Path:
         return self.root / name
 

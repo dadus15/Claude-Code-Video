@@ -40,6 +40,16 @@
 > z ekranem < 55% wielkości wzorca są pomijane; krótkie "wyspy" (1–2 strony) z numerem odbiegającym o > 100
 > od obu sąsiednich ciągów są odrzucane.
 >
+> **Blazing Hot (1.12):** trzecia maszyna z innym zestawem figur (W C P S A K G 7). Profil może
+> zdefiniować własne figury (`symbols` w profile.json). Model figur i baza zapisują swoje kody.
+> Nagranie HD (1080×1920, 27 Mb/s): dopasowanie i śledzenie liczone w skali 0,5 (`align_scale`),
+> a figury wycinane z pełnej rozdzielczości. Śledzenie używa klatek o wyrównanej jasności (ekran
+> migocze ok. 20% między klatkami). Analizowana jest każda klatka (30/s), bo przy szybkim przewijaniu
+> strona trwa ~4 klatki. Kluczowa trudność: dolny rząd ekranu jest prześwietlony, przez co pomarańcza
+> wygląda na żółtą, a cytryna na białą. Kolor zależy od rzędu, więc model figur dostaje informację
+> o rzędzie układów (`row_weight`), a rozróżnienie opiera się na kształcie (cytryna owalna, pomarańcza
+> okrągła z listkiem). Niepewne komórki (pewność < 0,15, `min_symbol_conf`) są oznaczane `?`.
+>
 > Poniżej: pierwotna specyfikacja trybu nagrania ekranu (nadal dostępny w programie).
 
 ## Problem

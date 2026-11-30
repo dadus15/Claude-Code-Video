@@ -13,7 +13,7 @@ SYMBOLS = {
     "Z": "zielony owoc", "D": "dzwonek", "1": "BAR", "2": "BAR BAR", "3": "BAR BAR BAR",
     "J": "joker (kolorowy)", "R": "robak",
 }
-CODES = list(SYMBOLS)            # indeks klasy = pozycja na liście
+CODES = list(SYMBOLS)            # domyślny zestaw (Hot Fun); indeks klasy = pozycja na liście
 UNKNOWN = -1
 
 
@@ -56,20 +56,37 @@ def cell_features(crops: np.ndarray) -> np.ndarray:
 @dataclass
 class SymbolModel:
     centroids: np.ndarray    # (K, D)
-    labels: np.ndarray       # (K,) indeks klasy w CODES albo -1 (śmieci: odblask, strzałka)
+    labels: np.ndarray       # (K,) indeks klasy w self.codes albo -1 (śmieci: odblask, strzałka)
+    codes: list | None = None   # kody figur tej maszyny (domyślnie Hot Fun)
+    row_weight: float = 0.0     # >0: cechy uzupełnione o rząd układów (0..2) — wzorce osobne dla oświetlenia
+
+    def __post_init__(self):
+        if self.codes is None:
+            self.codes = list(CODES)
 
     def save(self, path) -> None:
-        np.savez_compressed(path, centroids=self.centroids, labels=self.labels, codes=json.dumps(CODES))
+        np.savez_compressed(path, centroids=self.centroids, labels=self.labels, codes=json.dumps(self.codes),
+                            row_weight=self.row_weight)
 
     @classmethod
     def load(cls, path) -> "SymbolModel":
         z = np.load(path)
-        if json.loads(str(z["codes"])) != CODES:
-            raise ValueError("Model figur ma inny zestaw kodów niż program")
-        return cls(z["centroids"], z["labels"])
+        rw = float(z["row_weight"]) if "row_weight" in z.files else 0.0
+        return cls(z["centroids"], z["labels"], json.loads(str(z["codes"])), rw)
+
+    def with_rows(self, feats: np.ndarray, rows: np.ndarray) -> np.ndarray:
+        """Dokleja do cech informację o rzędzie układów (gdy model jej używa)."""
+        if self.row_weight <= 0:
+            return feats
+        oh = np.zeros((len(feats), 3), np.float32)
+        oh[np.arange(len(feats)), np.clip(rows, 0, 2)] = self.row_weight
+        return np.hstack([feats, oh])
 
     @classmethod
-    def fit(cls, feats: np.ndarray, labels: np.ndarray, per_class: int = 8, seed: int = 0) -> "SymbolModel":
+    def fit(cls, feats: np.ndarray, labels: np.ndarray, per_class: int = 8, seed: int = 0,
+            codes: list | None = None, rows: np.ndarray | None = None, row_weight: float = 0.0) -> "SymbolModel":
+        if row_weight > 0 and rows is not None:
+            feats = cls(np.zeros((1, 1)), np.zeros(1), codes, row_weight).with_rows(feats, rows)
         crit = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 50, 1e-3)
         cv2.setRNGSeed(seed)
         C, L = [], []
@@ -82,7 +99,8 @@ class SymbolModel:
                 _, _, cent = cv2.kmeans(X, n, None, crit, 2, cv2.KMEANS_PP_CENTERS)
                 C.append(cent)
             L += [k] * len(C[-1])
-        return cls(np.concatenate(C).astype(np.float32), np.array(L, np.int32))
+        return cls(np.concatenate(C).astype(np.float32), np.array(L, np.int32), codes,
+                   row_weight if rows is not None else 0.0)
 
     def predict(self, feats: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Zwraca (klasa, pewność 0..1). Klasa -1 = nieczytelne (odblask, zasłonięte)."""
@@ -99,12 +117,14 @@ class SymbolModel:
         return best.astype(np.int32), conf.astype(np.float32)
 
 
-def codes_to_text(codes) -> str:
-    return "".join(CODES[c] if c >= 0 else "?" for c in codes)
+def codes_to_text(classes, codes: list | None = None) -> str:
+    codes = codes or CODES
+    return "".join(codes[c] if c >= 0 else "?" for c in classes)
 
 
-def parse_query(text: str) -> np.ndarray:
+def parse_query(text: str, codes: list | None = None) -> np.ndarray:
     """'WCPSA ZD123 J7WCC' (dowolne odstępy, '/' lub nowe wiersze) -> 15 indeksów klas; '?' = dowolna."""
+    codes = codes or CODES
     t = [ch for ch in text.upper().replace("/", " ") if not ch.isspace() and ch not in ",;|"]
     if len(t) != 15:
         raise ValueError(f"Układ musi mieć 15 figur (5x3), podano {len(t)}: {''.join(t)}")
@@ -112,8 +132,8 @@ def parse_query(text: str) -> np.ndarray:
     for ch in t:
         if ch == "?":
             out.append(UNKNOWN)
-        elif ch in CODES:
-            out.append(CODES.index(ch))
+        elif ch in codes:
+            out.append(codes.index(ch))
         else:
-            raise ValueError(f"Nieznany kod figury '{ch}'. Dozwolone: {' '.join(CODES)} oraz ? (dowolna)")
+            raise ValueError(f"Nieznany kod figury '{ch}'. Dozwolone: {' '.join(codes)} oraz ? (dowolna)")
     return np.array(out, np.int32)

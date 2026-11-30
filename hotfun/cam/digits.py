@@ -348,10 +348,10 @@ def decode_sequence(all_costs: list[dict[int, np.ndarray]], n_digits: int = 6, t
     return out
 
 
-def drop_islands(numbers: list, max_len: int = 2, gap: int = 100) -> list:
-    """Usuwa krótkie "wyspy" (<= max_len stron), których numer odbiega o > gap od OBU sąsiednich
+def drop_islands(numbers: list, max_len: int = 4, gap: int = 100) -> list:
+    """Usuwa krótkie "wyspy" (<= max_len stron, ~1 s), których numer odbiega o > gap od OBU sąsiednich
     fragmentów — to nieczytelne klatki (rozmycie przy przewijaniu), a nie prawdziwe skoki:
-    prawdziwy skok w historii trwa dłużej niż 1–2 strony. Zwraca listę z None dla usuniętych."""
+    prawdziwy skok w historii trwa dłużej niż kilka stron. Zwraca listę z None dla usuniętych."""
     out = list(numbers)
     idx = [k for k, n in enumerate(numbers) if n is not None]
     runs, i = [], 0                       # ciągi spójnych stron (indeksy w `numbers`)

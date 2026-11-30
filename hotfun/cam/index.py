@@ -38,9 +38,10 @@ def analyze_page(prof: Profile, sym: SymbolModel, dig: DigitModel, page) -> Page
     crops = prof.cell_crops(page.image)
     valid = prof.cell_valid(page.valid)
     feats = cell_features(crops.reshape(-1, *crops.shape[2:]))
-    cls, conf = sym.predict(feats)
+    rows = np.repeat(np.arange(9) // 3, 15)            # rząd układów każdej komórki
+    cls, conf = sym.predict(sym.with_rows(feats, rows))
     cls, conf = cls.reshape(9, 15), conf.reshape(9, 15)
-    cls = np.where(valid & (conf >= MIN_CONF), cls, UNKNOWN)
+    cls = np.where(valid & (conf >= float(prof.raw.get("min_symbol_conf", MIN_CONF))), cls, UNKNOWN)
     costs = {}
     vmask = cv2.merge([page.valid] * 3)
     for i, (c, m) in enumerate(zip(prof.number_crops(page.image), prof.number_crops(vmask))):
@@ -163,11 +164,21 @@ CREATE TABLE games(game INTEGER PRIMARY KEY, codes TEXT, conf TEXT, video_id INT
                    position INTEGER, t_start REAL, t_end REAL, frame INTEGER, n_obs INTEGER, digit_cost REAL);
 CREATE INDEX games_codes ON games(codes);
 """
-LUT = {c: k for k, c in enumerate(CODES)}
+def db_codes(db_path: str | Path) -> list:
+    """Kody figur zapisane w bazie (zestaw maszyny); dla starszych baz — Hot Fun."""
+    import json as _json
+    try:
+        con = sqlite3.connect(str(db_path))
+        row = con.execute("SELECT value FROM meta WHERE key='codes'").fetchone()
+        con.close()
+        return _json.loads(row[0]) if row else list(CODES)
+    except sqlite3.Error:
+        return list(CODES)
 
 
-def _decode_row(codes: str, conf: str) -> tuple[np.ndarray, np.ndarray]:
-    cls = np.array([LUT.get(ch, UNKNOWN) for ch in codes], np.int32)
+def _decode_row(codes: str, conf: str, alphabet: list | None = None) -> tuple[np.ndarray, np.ndarray]:
+    lut = {c: k for k, c in enumerate(alphabet or CODES)}
+    cls = np.array([lut.get(ch, UNKNOWN) for ch in codes], np.int32)
     cf = np.array([float(x) for x in conf.split(",")], np.float32) if conf else np.zeros(15, np.float32)
     return cls, cf
 
@@ -201,9 +212,9 @@ def open_db(db_path: str | Path, new: bool = False) -> sqlite3.Connection:
     return db
 
 
-def merge_observations(obs: list[tuple[np.ndarray, np.ndarray]]) -> tuple[np.ndarray, np.ndarray]:
+def merge_observations(obs: list[tuple[np.ndarray, np.ndarray]], n_cls: int | None = None) -> tuple[np.ndarray, np.ndarray]:
     """Kilka obserwacji tej samej gry -> głosowanie ważone pewnością dla każdej komórki."""
-    n_cls = len(CODES)
+    n_cls = n_cls or max([len(CODES)] + [int(c.max()) + 1 for c, _ in obs if len(c)])
     score = np.zeros((15, n_cls), np.float32)
     for cls, conf in obs:
         for j in range(15):
@@ -268,6 +279,7 @@ def index_video(path: str, profile_dir: str, db_path: str | Path, workers: int |
 
     # numery gier: dekodowanie całej sekwencji stron naraz
     dig = DigitModel.load(prof.model_path("digits.npz"))
+    alphabet = SymbolModel.load(prof.model_path("symbols.npz")).codes
     seq = decode_sequence([p.digit_costs for p in pages], max(prof.number_lengths))
     kept = drop_islands([b for b, _ in seq])
     seq = [(k, c) if k is not None else (None, c) for k, (_, c) in zip(kept, seq)]
@@ -301,7 +313,7 @@ def index_video(path: str, profile_dir: str, db_path: str | Path, workers: int |
     pid0 = (db.execute("SELECT MAX(id) FROM pages").fetchone()[0] or 0)
     db.executemany("INSERT INTO pages VALUES(?,?,?,?,?,?,?,?,?,?)", [
         (pid0 + pid, vid, p.t_start, p.t_end, int(round(p.t_start * info.fps)), b, float(c), p.n_frames, p.inliers,
-         "|".join(codes_to_text(p.classes[i]) for i in range(9)))
+         "|".join(codes_to_text(p.classes[i], alphabet) for i in range(9)))
         for pid, (p, (b, c)) in enumerate(zip(pages, seq), 1)])
     merged = 0
     existing = {}
@@ -318,14 +330,16 @@ def index_video(path: str, profile_dir: str, db_path: str | Path, workers: int |
         prev = existing.get(gnum)
         if prev:   # ta sama gra w innym pliku: scal figury, zostaw lepiej odczytaną lokalizację
             merged += 1
-            obs.append(_decode_row(prev[0], prev[1]))
+            obs.append(_decode_row(prev[0], prev[1], alphabet))
             n_obs += prev[2]
             if prev[3] <= g["cost"]:
                 loc = (prev[4], prev[5], prev[6], prev[7], prev[8], prev[9], prev[3])
-        cls, conf = merge_observations(obs)
-        rows.append((gnum, codes_to_text(cls), ",".join(f"{c:.2f}" for c in conf), loc[0], loc[1], loc[2],
+        cls, conf = merge_observations(obs, len(alphabet))
+        rows.append((gnum, codes_to_text(cls, alphabet), ",".join(f"{c:.2f}" for c in conf), loc[0], loc[1], loc[2],
                      loc[3], loc[4], loc[5], n_obs, loc[6]))
     db.executemany("INSERT OR REPLACE INTO games VALUES(?,?,?,?,?,?,?,?,?,?,?)", rows)
+    import json as _json
+    db.execute("INSERT OR REPLACE INTO meta VALUES('codes', ?)", (_json.dumps(alphabet),))
     db.commit()
     total = db.execute("SELECT COUNT(*), COUNT(DISTINCT video_id) FROM games").fetchone()
     db.close()
@@ -361,7 +375,8 @@ def search(db_path: str | Path, query: np.ndarray, limit: int = 20, max_mismatch
     db.close()
     if not rows:
         return []
-    arr = np.array([[LUT.get(ch, UNKNOWN) for ch in r[1]] for r in rows], np.int32)
+    lut = {c: k for k, c in enumerate(db_codes(db_path))}
+    arr = np.array([[lut.get(ch, UNKNOWN) for ch in r[1]] for r in rows], np.int32)
     q = np.asarray(query, np.int32)[None, :]
     known = (arr >= 0) & (q >= 0)
     match = ((arr == q) & known).sum(1)
@@ -424,6 +439,12 @@ def merge_databases(target: str | Path, source: str | Path) -> dict:
     db.executemany("INSERT INTO pages VALUES(?,?,?,?,?,?,?,?,?,?)",
                    [(pid0 + r[0], vmap.get(r[1], r[1])) + tuple(r[2:]) for r in pages])
     existing = {r[0]: r[1:] for r in db.execute("SELECT game, codes, conf, n_obs, digit_cost FROM games")}
+    alphabet = db_codes(source)
+    if db_codes(target) != alphabet and existing:
+        raise ValueError("Bazy mają różne zestawy figur (inne gry) — nie można ich połączyć.")
+    sc = src.execute("SELECT value FROM meta WHERE key='codes'").fetchone()
+    if sc:
+        db.execute("INSERT OR REPLACE INTO meta VALUES('codes', ?)", (sc[0],))
     added = merged = 0
     rows = []
     for r in src.execute("SELECT game, codes, conf, video_id, page, position, t_start, t_end, frame, n_obs, digit_cost "
@@ -433,8 +454,9 @@ def merge_databases(target: str | Path, source: str | Path) -> dict:
         prev = existing.get(game)
         if prev:
             merged += 1
-            cls, cf = merge_observations([_decode_row(codes, conf), _decode_row(prev[0], prev[1])])
-            codes, conf = codes_to_text(cls), ",".join(f"{c:.2f}" for c in cf)
+            cls, cf = merge_observations([_decode_row(codes, conf, alphabet), _decode_row(prev[0], prev[1], alphabet)],
+                                         len(alphabet))
+            codes, conf = codes_to_text(cls, alphabet), ",".join(f"{c:.2f}" for c in cf)
             n_obs += prev[2]
             if prev[3] <= cost:   # zostaw lokalizację lepiej odczytaną
                 loc = db.execute("SELECT video_id, page, position, t_start, t_end, frame, digit_cost FROM games "
