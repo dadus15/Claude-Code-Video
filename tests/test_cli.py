@@ -90,3 +90,19 @@ def test_shrink_defaults_scale_portrait_keep_fps(tmp_path):
     from hotfun.video import probe
     info = probe(str(out))
     assert (info.width, info.height) == (540, 960) and info.fps == 30
+
+
+def test_probe_handles_phone_rotation(tmp_path):
+    """Telefon zapisuje obraz poziomo + "obróć o 90°": wymiary mają być po obrocie (jak dekoduje ffmpeg)."""
+    import subprocess
+    land = tmp_path / "poziomo.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=30:duration=1",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", str(land)], check=True)
+    rot = tmp_path / "obrocony.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-display_rotation:v:0", "-90", "-i", str(land), "-c", "copy",
+                    str(rot)], check=True)
+    from hotfun.video import iter_samples, probe
+    info = probe(str(rot))
+    assert (info.width, info.height, info.rotation) == (180, 320, 270)
+    t, frame = next(iter(iter_samples(str(rot), (0, 0, info.width, info.height), 5)))
+    assert frame.shape == (320, 180, 3)

@@ -48,6 +48,9 @@ class PageExtractor:
         self.n_sift = 0
         self.decoder_threads = 0   # 0 = ffmpeg sam dobiera; w procesach równoległych 1
         self.sift_every_pages = int(prof.raw.get("sift_every_pages", 1))
+        self.n_samples = 0          # przeanalizowane klatki
+        self.n_noscreen = 0         # klatki, w których nie znaleziono ekranu automatu
+        self.on_sample = None       # wywoływane po każdej klatce: on_sample(t)
         self.pages_since_sift = 10 ** 6
 
     def _finish(self, run: list, t_end: float, cur: tuple | None) -> Page | None:
@@ -108,8 +111,14 @@ class PageExtractor:
             frame = frame.copy()
             gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
             H = self.tr.update(frame, gray)
+            self.n_samples += 1
             if H is None:
+                self.n_noscreen += 1
+                if self.on_sample:
+                    self.on_sample(t)
                 continue
+            if self.on_sample:
+                self.on_sample(t)
             H = H.copy()
             sig = _signature(self.prof, cv2.warpPerspective(frame, self.S @ H, self.small, flags=cv2.INTER_LINEAR))
             changed = prev_sig is None or float(np.median(np.abs(sig - prev_sig).mean(1))) > self.prof.change_threshold

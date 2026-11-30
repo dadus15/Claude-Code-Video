@@ -33,6 +33,8 @@ class ConsoleStatus:
         self.duration = 0.0
         self.seg: dict[int, tuple[float, int]] = {}
         self.games: list[int] = []
+        self.samples: dict[int, tuple[int, int]] = {}
+        self.warned = False
         self.next_milestone = 10
         self._last_draw = 0.0
         self.workers = 1
@@ -45,6 +47,11 @@ class ConsoleStatus:
     @property
     def pages(self) -> int:
         return sum(p for _, p in self.seg.values())
+
+    @property
+    def noscreen_frac(self) -> float:
+        n = sum(a for a, _ in self.samples.values())
+        return sum(b for _, b in self.samples.values()) / n if n else 0.0
 
     def line(self) -> str:
         el = time.time() - self.t0
@@ -59,6 +66,8 @@ class ConsoleStatus:
         rng = self.game_range()
         if rng:
             parts.append(f"nr {rng[0]}–{rng[1]}")
+        if self.noscreen_frac > 0.2:
+            parts.append(f"bez ekranu {100 * self.noscreen_frac:.0f}%")
         if done <= 0:
             parts.append("uruchamianie procesów...")
         elif el < 8 or frac < 0.02:
@@ -101,6 +110,14 @@ class ConsoleStatus:
                         f"(pierwszy wynik pojawi się po kilku sekundach).")
         elif t == "segment":
             self.seg[ev["seg"]] = (float(ev["done_s"]), int(ev["pages"]))
+            if "samples" in ev:
+                self.samples[ev["seg"]] = (int(ev["samples"]), int(ev["noscreen"]))
+            n = sum(a for a, _ in self.samples.values())
+            if not self.warned and n >= 300 and self.noscreen_frac > 0.6:
+                self.warned = True
+                self._print(f"  UWAGA: w {100 * self.noscreen_frac:.0f}% klatek nie rozpoznaję ekranu automatu. "
+                            "Inne ujęcie/automat? Przerwij (Ctrl+C) i zapisz klatkę: "
+                            "py -m hotfun frame PLIK --at 00:10:00 --out klatka.png")
             g = ev.get("last_game")
             if g is not None:
                 self.games.append(int(g))

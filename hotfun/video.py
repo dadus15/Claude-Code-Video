@@ -42,6 +42,7 @@ class VideoInfo:
     fps: float
     duration: float
     source_fps: float = 0.0  # kl/s ORYGINAŁU (gdy plik był zmniejszony poleceniem 'shrink'); do numerów klatek
+    rotation: int = 0        # obrót zapisany w pliku (telefony); szer./wys. są już PO obrocie
 
     def __post_init__(self) -> None:
         if not self.source_fps:
@@ -63,7 +64,14 @@ def probe(path: str) -> VideoInfo:
     if not size or not fps:
         raise RuntimeError(f"Brak strumienia wideo w pliku: {path}")
     src = re.search(r"hotfun_source_fps=([\d.]+)", txt)
-    return VideoInfo(int(size[1]), int(size[2]), float(fps[1]), duration, float(src[1]) if src else 0.0)
+    width, height = int(size[1]), int(size[2])
+    # telefony zapisują obraz poziomo z informacją "obróć o 90°"; ffmpeg obraca klatki przy dekodowaniu,
+    # więc rozmiar klatek to rozmiar PO obrocie
+    rot = re.search(r"rotation of (-?[\d.]+) degrees", txt, re.I) or re.search(r"\brotate\s*:\s*(-?\d+)", txt)
+    rotation = int(round(float(rot[1]))) % 360 if rot else 0
+    if rotation in (90, 270):
+        width, height = height, width
+    return VideoInfo(width, height, float(fps[1]), duration, float(src[1]) if src else 0.0, rotation)
 
 
 def iter_samples(path: str, crop: Box, sample_fps: float, start: float = 0.0,

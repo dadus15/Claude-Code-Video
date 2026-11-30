@@ -123,6 +123,15 @@ def _segment(path: str, profile_dir: str, start: float, duration: float, keep_un
     ex.decoder_threads = 1
     seg_len = min(keep_until - start, duration)
     last_sent = 0.0
+    beat = {"t": 0.0}
+
+    def heartbeat(t: float) -> None:      # postęp co ~0,5 s, nawet gdy nie powstają strony
+        if queue is not None and time.time() - beat["t"] > 0.5:
+            beat["t"] = time.time()
+            queue.put({"type": "segment", "seg": seg_id, "done_s": min(max(t - start, 0.0), seg_len),
+                       "pages": len(out), "last_game": None, "samples": ex.n_samples, "noscreen": ex.n_noscreen})
+
+    ex.on_sample = heartbeat
     for page in ex.iter_pages(path, start, duration):
         if page.t_start >= keep_until:     # strona zaczyna się w zakładce: należy do następnego odcinka
             break
@@ -135,9 +144,10 @@ def _segment(path: str, profile_dir: str, start: float, duration: float, keep_un
             last_sent = time.time()
             game = decode_sequence([r.digit_costs], max(prof.number_lengths))[0][0] if r.digit_costs else None
             queue.put({"type": "segment", "seg": seg_id, "done_s": min(page.t_end - start, seg_len),
-                       "pages": len(out), "last_game": game})
+                       "pages": len(out), "last_game": game, "samples": ex.n_samples, "noscreen": ex.n_noscreen})
     if queue is not None:
-        queue.put({"type": "segment", "seg": seg_id, "done_s": seg_len, "pages": len(out), "last_game": None})
+        queue.put({"type": "segment", "seg": seg_id, "done_s": seg_len, "pages": len(out), "last_game": None,
+                   "samples": ex.n_samples, "noscreen": ex.n_noscreen})
     return out
 
 

@@ -269,6 +269,10 @@ def cmd_cam_index(a) -> int:
               f"długość {fmt_time(info.duration)}  -> baza {db}")
         st = index_video(video, a.profile, db, workers=a.workers, segment_s=a.segment, pages_dir=a.save_pages,
                          progress=status)
+        if not st["n_pages"]:
+            print(f"   BŁĄD: w pliku {video} nie znaleziono ekranu automatu (0 stron). Zapisz klatkę i przyślij ją:\n"
+                  f'   py -m hotfun frame "{video}" --at 00:10:00 --out klatka.png', file=sys.stderr)
+            continue
         print(f"   gotowe w {fmt_time(st['index_seconds'])}: stron {st['n_pages']}, gier {st['n_games']} "
               f"(numery {st['game_min']}–{st['game_max']})"
               + (f", wspólnych z innymi plikami {st['merged_with_existing']}" if st["merged_with_existing"] else ""))

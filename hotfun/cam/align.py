@@ -136,6 +136,8 @@ class Tracker:
         self.inliers = 0
         self.since_anchor = 0
         self.n_anchor = 0
+        self.retry_after_fail = 4     # po nieudanym szukaniu ekranu kolejna próba dopiero za tyle klatek
+        self._cooldown = 0
         self._static = self._static_mask()
 
     def _static_mask(self) -> np.ndarray:
@@ -173,8 +175,14 @@ class Tracker:
     def update(self, frame: np.ndarray, gray: np.ndarray) -> np.ndarray | None:
         """Homografia klatka -> płótno dla kolejnej klatki (albo None, gdy ekranu nie da się znaleźć)."""
         self.since_anchor += 1
+        if self.H is None and self._cooldown > 0:      # ekranu nie było przed chwilą: nie licz SIFT w każdej klatce
+            self._cooldown -= 1
+            return None
         if self.H is None or self.pts is None or self.since_anchor >= self.reanchor_every:
-            return self.H if self.anchor(frame, gray) else None
+            if self.anchor(frame, gray):
+                return self.H
+            self._cooldown = self.retry_after_fail
+            return None
         p1, st, _ = cv2.calcOpticalFlowPyrLK(self.prev, gray, self.pts.reshape(-1, 1, 2), None, **self.LK)
         p0r, st2, _ = cv2.calcOpticalFlowPyrLK(gray, self.prev, p1, None, **self.LK)
         fb = np.linalg.norm(self.pts - p0r.reshape(-1, 2), axis=1)
