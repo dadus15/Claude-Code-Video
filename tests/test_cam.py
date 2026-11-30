@@ -183,11 +183,15 @@ def test_db_belongs_to_one_machine(tmp_path):
 
 
 def test_drop_islands_removes_short_outliers_keeps_real_jumps():
-    seq = [100, 109, 118, 222220, 127, 136, 50000, 50009, 50018, 50027, 22214, 22223, 51000, 51009, 51018]
+    run1 = [100 + 9 * k for k in range(6)]
+    run2 = [154 + 9 * k for k in range(6)]
+    jump = [50000 + 9 * k for k in range(6)]               # prawdziwy skok: długi ciąg
+    run3 = [51000 + 9 * k for k in range(6)]
+    seq = run1 + [222220] + run2 + jump + [22214, 22223, 22232] + run3
     out = D.drop_islands(seq)
-    assert out[3] is None and out[10] is None and out[11] is None
-    assert out[6:10] == [50000, 50009, 50018, 50027]          # prawdziwy skok (długi ciąg) zostaje
-    assert [n for n in out if n is not None][:5] == [100, 109, 118, 127, 136]
+    dropped = [x for x, y in zip(seq, out) if y is None]
+    assert dropped == [222220, 22214, 22223, 22232]
+    assert [x for x in out if x is not None] == run1 + run2 + jump + run3
 
 
 def test_merge_databases_from_another_pc(tmp_path):
