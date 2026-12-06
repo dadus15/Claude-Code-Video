@@ -34,6 +34,14 @@ py -m hotfun cam-search --maszyna czerwona --uklad "S2PZZ 2PR13 A3WPP"
 - Baza pamięta swoją maszynę: filmu z maszyny czerwonej nie da się przez pomyłkę dopisać do bazy zielonej.
 - Ta sama gra widziana w kilku plikach tej samej maszyny jest scalana, czyli figury łączone głosowaniem.
 - Numery gier mogą mieć od 1 do 6 cyfr.
+- **Kilka plików naraz = jedna wspólna pula procesów.** `cam-index a.mp4 b.mp4 c.mp4` dzieli wszystkie
+  pliki na odcinki liczone razem, więc procesor jest w pełni zajęty także na granicach plików.
+  Gotowy plik jest od razu zapisywany do bazy, a pula liczy dalej.
+- **Zakres numerów z nazwy pliku** (`--zakres auto`, domyślnie): `400-250 czerwona.mp4` oznacza gry
+  250000–400000, a `1-125000 czerwona.mp4` gry 1–125000 (z zapasem 2%). Numer spoza zakresu jest odrzucany jako
+  błąd odczytu. Własny zakres: `--zakres 250000-400000`, wyłączenie: `--zakres brak`.
+- **Nagrania od tyłu, cofanie i przewijanie w przód** są obsługiwane: kierunek numeracji nie ma znaczenia,
+  a gra widziana kilka razy jest scalana głosowaniem.
 - **Masz już bazę `gry.db` z zielonej maszyny?** Zmień jej nazwę na `gry_zielona.db`.
 
 ### Bazy na kilku komputerach

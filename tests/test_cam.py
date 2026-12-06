@@ -287,3 +287,18 @@ def test_red_profile_has_two_views():
     assert len(al.refs) == 2 and all(len(r[0]) > 200 for r in al.refs)
     H, inl = al.align(prof.extra_refs[0][0])                 # drugi wzorzec dopasowuje się sam do siebie
     assert H is not None and inl > 200 and al.cur == 1
+
+
+
+def test_range_from_name_and_bounded_decoding():
+    assert D.range_from_name("400-250 czerwona.mp4") == (247000, 403000)
+    assert D.range_from_name("C:/x/1-125000 czerwona.mp4") == (1, 127499)
+    assert D.range_from_name("465-460 czerwona.mp4") == (458000, 467000)
+    assert D.range_from_name("film.mp4") is None
+    rng = np.random.default_rng(6)
+    truth = [124000 - 9 * k for k in range(12)]
+    # model "woli" 3 zamiast 2 na drugiej pozycji -> bez zakresu dryf do 134xxx
+    costs = [_fake_costs(n, rng, wrong_digit=(1, 2, 3)) for n in truth]
+    free = [s[0] for s in D.decode_sequence(costs)]
+    bounded = [s[0] for s in D.decode_sequence(costs, bounds=D.range_from_name("1-125000 czerwona.mp4"))]
+    assert bounded == truth and free != truth

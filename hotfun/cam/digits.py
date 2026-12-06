@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 import cv2
 import numpy as np
+from pathlib import Path
 
 SLOT_W, SLOT_H = 14, 20
 SKEW = 0.22          # pochylenie kursywy (tan kąta)
@@ -293,9 +294,24 @@ def _transition_vec(d: np.ndarray, jump: float) -> np.ndarray:
     return t
 
 
+def range_from_name(name: str) -> tuple[int, int] | None:
+    """Zakres numerów z nazwy pliku, np. '400-250 czerwona.mp4' -> (250000, 400000),
+    '1-125000 czerwona.mp4' -> (1, 125000). Liczby < 1000 oznaczają tysiące. Z zapasem."""
+    import re
+    m = re.search(r"(\d+)\s*-\s*(\d+)", Path(name).name if not isinstance(name, str) else name.replace("\\", "/").split("/")[-1])
+    if not m:
+        return None
+    a, b = int(m[1]), int(m[2])
+    if max(a, b) < 1000:
+        a, b = a * 1000, b * 1000
+    lo, hi = min(a, b), max(a, b)
+    margin = max(2000, int(0.02 * (hi - lo)))
+    return max(1, lo - margin), hi + margin
+
+
 def decode_sequence(all_costs: list[dict[int, np.ndarray]], n_digits: int = 6, top: int = 8,
                     emission_scale: float = 100.0, jump_cost: float | None = None,
-                    keep: int = 6) -> list[tuple[int | None, float]]:
+                    keep: int = 6, bounds: tuple[int, int] | None = None) -> list[tuple[int | None, float]]:
     """Viterbi po stronach. Zwraca [(numer pozycji 1, średni koszt cyfry)] dla każdej strony.
 
     Kandydaci na numer strony: odczyt jej cyfr + kontynuacja najlepszych hipotez z poprzedniej
@@ -325,6 +341,8 @@ def decode_sequence(all_costs: list[dict[int, np.ndarray]], n_digits: int = 6, t
                     cand |= {base, base - 9, base + 9}
                 cand.add(int(st))
         C = np.array(sorted(n for n in cand if n >= 0), np.int64)
+        if bounds is not None:       # zakres pliku (np. z nazwy): numer strony musi się w nim mieścić
+            C = C[(C >= bounds[0]) & (C + 8 <= bounds[1])]
         if not len(C):
             continue
         e = emission_scale * emission_many(all_costs[k], C, n_digits)

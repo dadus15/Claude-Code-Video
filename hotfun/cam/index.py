@@ -15,7 +15,7 @@ import cv2
 import numpy as np
 
 from ..video import probe
-from .digits import DigitModel, decode_sequence, drop_islands, number_costs
+from .digits import DigitModel, decode_sequence, drop_islands, number_costs, range_from_name
 from .pages import PageExtractor
 from .profile import Profile
 from .symbols import CODES, UNKNOWN, SymbolModel, cell_features, codes_to_text
@@ -236,7 +236,7 @@ def index_video(path: str, profile_dir: str, db_path: str | Path, workers: int |
 
 def index_videos(paths: list[str], profile_dir: str, db_path: str | Path, workers: int | None = None,
                  segment_s: float | None = None, pages_dirs: list[str] | None = None,
-                 progress: Callable[[dict], None] | None = None) -> list[dict]:
+                 progress: Callable[[dict], None] | None = None, bounds: list | None = None) -> list[dict]:
     """Indeksuje wiele plików naraz: odcinki WSZYSTKICH plików trafiają do jednej puli procesów,
     więc procesor jest w pełni zajęty także na granicach plików. Plik, którego odcinki są gotowe,
     jest od razu dekodowany i zapisywany do bazy (w głównym procesie), a pula liczy dalej.
@@ -248,6 +248,8 @@ def index_videos(paths: list[str], profile_dir: str, db_path: str | Path, worker
     for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
         os.environ[var] = "1"
     infos = [probe(p) for p in paths]
+    for p_, b_ in zip(paths, bounds or ["auto"] * len(paths)):
+        _BOUNDS[str(p_)] = b_
     pages_dirs = pages_dirs or [None] * len(paths)
     for d in pages_dirs:
         if d:
@@ -306,6 +308,9 @@ def index_videos(paths: list[str], profile_dir: str, db_path: str | Path, worker
     return stats
 
 
+_BOUNDS: dict = {}     # ścieżka -> (lo, hi) | None | "auto" (z nazwy pliku)
+
+
 def _finalize(path: str, info, prof: Profile, results: list, db_path, t0: float, report) -> dict:
     """Dekodowanie numerów całego pliku i zapis jego gier do bazy."""
     report({"type": "phase", "text": f"{Path(path).name}: odczyt numerów gier dla całej sekwencji stron..."})
@@ -315,7 +320,12 @@ def _finalize(path: str, info, prof: Profile, results: list, db_path, t0: float,
     # numery gier: dekodowanie całej sekwencji stron naraz
     dig = DigitModel.load(prof.model_path("digits.npz"))
     alphabet = SymbolModel.load(prof.model_path("symbols.npz")).codes
-    seq = decode_sequence([p.digit_costs for p in pages], max(prof.number_lengths))
+    bounds = _BOUNDS.get(str(path), "auto")
+    if bounds == "auto":
+        bounds = range_from_name(str(path))
+    if bounds:
+        report({"type": "phase", "text": f"{Path(path).name}: zakres numerów {bounds[0]}–{bounds[1]}"})
+    seq = decode_sequence([p.digit_costs for p in pages], max(prof.number_lengths), bounds=bounds or None)
     kept = drop_islands([b for b, _ in seq])
     seq = [(k, c) if k is not None else (None, c) for k, (_, c) in zip(kept, seq)]
 

@@ -322,8 +322,15 @@ def cmd_cam_index(a) -> int:
     pdirs = None
     if a.save_pages:
         pdirs = [str(Path(a.save_pages) / Path(v).stem) for v in a.video]
+    if a.zakres in ("auto", None):
+        bnds = None
+    elif a.zakres == "brak":
+        bnds = [None] * len(a.video)
+    else:
+        lo, hi = (int(v) for v in a.zakres.replace(" ", "").split("-"))
+        bnds = [(min(lo, hi), max(lo, hi))] * len(a.video)
     results = index_videos(a.video, a.profile, db, workers=a.workers, segment_s=a.segment, pages_dirs=pdirs,
-                           progress=status)
+                           progress=status, bounds=bnds)
     for video, st in zip(a.video, results):
         if not st["n_pages"]:
             print(f"   BŁĄD: w pliku {video} nie znaleziono ekranu automatu (0 stron). Zapisz klatkę i przyślij ją:\n"
@@ -562,6 +569,8 @@ def build_parser() -> argparse.ArgumentParser:
     ci.add_argument("--profile", help="folder profilu (zamiast --maszyna)")
     ci.add_argument("--db", help="baza gier maszyny (domyślnie gry_<maszyna>.db; pliki są do niej dopisywane)")
     ci.add_argument("--nowa", action="store_true", help="zacznij bazę od zera")
+    ci.add_argument("--zakres", default="auto",
+                    help="zakres numerów gier: 'auto' = z nazwy pliku (np. 400-250 -> 250000-400000), 'brak', albo np. 250000-400000")
     ci.add_argument("--workers", type=int, help="liczba procesów (domyślnie 1,5 x wątki CPU, w granicach wolnego RAM)")
     ci.add_argument("--segment", type=float, help="długość odcinka [s] (domyślnie dobierana automatycznie)")
     ci.add_argument("--save-pages", help="zapisz wyprostowane obrazy stron do folderu (kontrola)")

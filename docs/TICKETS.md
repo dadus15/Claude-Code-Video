@@ -40,6 +40,9 @@ Każdy ticket ma najpierw test (TDD: red, green, refactor). Testy działają na
 - [x] **K17 Odporność**: obrót z metadanych telefonu, awaryjne dopasowanie stron, odrzucanie wysp i zbyt małego ekranu.
 - [x] **K18 Blazing Hot**: profil HD, własne figury, skalowane śledzenie z wyrównaniem jasności,
   model figur zależny od rzędu (prześwietlenie), kontrola wzrokowa na niewidzianych stronach.
+- [x] **K19 Czerwona 250–500 tys.**: drugie ujęcie (dodatkowy wzorzec), nowa sieć figur (MLP w numpy)
+  na ręcznie oczyszczonych etykietach, strażnik listka (cytryna vs pomarańcza), dekodowanie niezależne od
+  kierunku, zakres z nazwy pliku, wspólna pula procesów dla wielu plików, test spójności obserwacji.
 - [ ] **K9 Pozostałe filmy**: przesłanie i indeks. Sprawdzić, czy profil pasuje (kadr/rozdzielczość).
 - [ ] **K10 Komórki pod strzałkami `<` `>`**: osobny model dla 2 stale zasłoniętych pozycji.
 - [ ] **K11 Narzędzie do nauki nowego profilu** (inny automat lub kadr) jako polecenie CLI.

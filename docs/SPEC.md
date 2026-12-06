@@ -50,6 +50,22 @@
 > o rzędzie układów (`row_weight`), a rozróżnienie opiera się na kształcie (cytryna owalna, pomarańcza
 > okrągła z listkiem). Niepewne komórki (pewność < 0,15, `min_symbol_conf`) są oznaczane `?`.
 >
+> **Czerwona 250–500 tys. (6.12):** filmy od tyłu, z cofaniem i przewijaniem, ujęcie z dołu i słabsza jakość.
+> Zmiany:
+> - profil ma kilka wzorców ujęcia;
+> - model figur czerwonej maszyny to sieć (wejście: kolor 10×10 Lab, histogramy odcieni i jasności,
+>   mapa zieleni 8×8, histogram gradientów 4×4×9 -> 192 ReLU -> softmax);
+> - etykiety są oczyszczone na drobnych podgrupach, a pewność to prawdopodobieństwo (próg 0,9);
+> - cytryna z zielenią (listek = pomarańcza) -> `?`;
+> - przejścia Viterbiego liczą |Δ| (−9 i +9 są równie naturalne);
+> - kandydaci ograniczeni zakresem z nazwy pliku;
+> - jakość mierzy test spójności: ta sama gra obserwowana na różnych stronach i w różnych filmach.
+>
+> Artykuł o równaniach sztywnych (stiff ODE, solve_ivp: RK45/BDF/Radau, rtol/atol) dotyczy całkowania
+> równań różniczkowych. W tym programie nie ma równania różniczkowego do całkowania, więc żaden parametr
+> z artykułu nie ma tu odpowiednika. Precyzję zapewniają: sieć figur, próg pewności, głosowanie obserwacji,
+> dekodowanie sekwencji i zakres z nazwy pliku.
+>
 > Poniżej: pierwotna specyfikacja trybu nagrania ekranu (nadal dostępny w programie).
 
 ## Problem
