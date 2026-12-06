@@ -416,7 +416,8 @@ class GameHit:
     n_obs: int
 
 
-def search(db_path: str | Path, query: np.ndarray, limit: int = 20, max_mismatches: int = 3) -> list[GameHit]:
+def search(db_path: str | Path, query: np.ndarray, limit: int = 20, max_mismatches: int = 3,
+           min_known: int = 10) -> list[GameHit]:
     """Ranking gier: najpierw najmniej niezgodnych figur, potem najwięcej zgodnych.
     Figura nieczytelna w nagraniu (?) ani w zapytaniu (?) nie liczy się jako niezgodna."""
     db = sqlite3.connect(str(db_path))
@@ -432,6 +433,10 @@ def search(db_path: str | Path, query: np.ndarray, limit: int = 20, max_mismatch
     match = ((arr == q) & known).sum(1)
     mism = ((arr != q) & known).sum(1)
     unk = 15 - known.sum(1)
+    # gry prawie całkiem nieczytelne (zasłonięte) nie są wiarygodnymi kandydatami
+    q_known = int((q >= 0).sum())
+    need = min(min_known, q_known)
+    mism = np.where(known.sum(1) >= need, mism, 99)
     order = np.lexsort((-match, mism))
     hits = []
     for k in order:

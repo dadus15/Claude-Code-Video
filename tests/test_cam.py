@@ -99,6 +99,9 @@ def test_search_ranking(tmp_path):
     con.executemany("INSERT INTO games VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                     [(g, c, "", 1, 1, 1, 1.0, 2.0, 60, 1, 0.1) for g, c in rows])
     con.commit(); con.close()
+    con = sqlite3.connect(db)
+    con.execute("INSERT INTO games VALUES(105, 'S2P????????????', '', 1, 1, 1, 1.0, 2.0, 60, 1, 0.1)")
+    con.commit(); con.close()
     hits = search(db, parse_query("S2PZZ 2PR13 A3WPP"), max_mismatches=2)
     assert [(h.game, h.matches, h.mismatches, h.unknown) for h in hits] == [
         (100, 15, 0, 0), (101, 14, 0, 1), (102, 14, 1, 0), (104, 13, 2, 0)]
@@ -106,6 +109,7 @@ def test_search_ranking(tmp_path):
     # '?' w zapytaniu = dowolna figura
     hits = search(db, parse_query("S2PZZ 2PR13 A3W??"), max_mismatches=0)
     assert [h.game for h in hits] == [100, 101, 102, 104]
+    assert 105 in [h.game for h in search(db, parse_query("S2PZZ 2PR13 A3WPP"), max_mismatches=2, min_known=0)]
 
 
 # ---------- prawdziwe strony z nagrania ----------

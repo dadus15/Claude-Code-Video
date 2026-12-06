@@ -382,7 +382,7 @@ def cmd_cam_search(a) -> int:
     qtxt = codes_to_text(q, alphabet)
     print("Szukany układ:")
     _print_grid(qtxt)
-    hits = search(a.db, q, limit=a.limit, max_mismatches=a.max_niezgodnych)
+    hits = search(a.db, q, limit=a.limit, max_mismatches=a.max_niezgodnych, min_known=a.min_znanych)
     exact = [h for h in hits if h.mismatches == 0]
     print(f"\nIdentycznych (0 niezgodnych figur): {len(exact)}.  Wyników w rankingu: {len(hits)}"
           f" (do {a.max_niezgodnych} niezgodnych).")
@@ -582,6 +582,8 @@ def build_parser() -> argparse.ArgumentParser:
     cs.add_argument("--uklad", required=True, help="15 kodów, np. 'S2PZZ 2PR13 A3WPP' (patrz: legend)")
     cs.add_argument("--limit", type=int, default=20)
     cs.add_argument("--max-niezgodnych", type=int, default=3, help="pokaż wyniki z maks. tyloma niezgodnymi figurami")
+    cs.add_argument("--min-znanych", type=int, default=10,
+                    help="pomijaj gry, w których odczytano mniej figur (domyślnie 10 z 15)")
     cs.add_argument("--csv", help="zapisz wyniki do CSV")
     cs.set_defaults(func=cmd_cam_search)
 
