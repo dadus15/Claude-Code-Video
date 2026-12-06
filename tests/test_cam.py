@@ -322,3 +322,17 @@ def test_repair_shifts_misread_block_using_symbols():
     fixed, notes = repair(read, classes)
     assert fixed == truth, notes
     assert any("+" in n or "-" in n for n in notes)
+
+
+def test_repair_pages_fixes_single_shifted_page():
+    from hotfun.cam.repair import repair_pages
+    rng = np.random.default_rng(9)
+    lay = {}
+    def L(g):
+        if g not in lay: lay[g] = rng.integers(0, 12, 15)
+        return lay[g]
+    truth = [500 + 9 * k for k in range(60)] + [500 + 9 * k for k in range(59, -1, -1)]   # przód, potem cofanie
+    classes = [np.stack([L(b + i) for i in range(9)]) for b in truth]
+    read = list(truth); read[30] += 9; read[90] -= 18                                       # dwie strony przesunięte
+    fixed, notes = repair_pages(read, classes)
+    assert fixed == truth, notes

@@ -138,3 +138,55 @@ def repair(bases: list, classes: list, min_conflicts: int = 20, max_rounds: int 
         if not changed:
             break
     return bases, notes
+
+
+def repair_pages(bases: list, classes: list, max_rounds: int = 3) -> tuple[list, list[str]]:
+    """Poprawka pojedynczych stron przesuniętych o 1–3 strony (±9/±18/±27): strona, której figury
+    przeczą innym obserwacjom tych samych gier, a po przesunięciu się z nimi zgadzają."""
+    bases = list(bases)
+    fixed = dropped = 0
+    for _ in range(max_rounds):
+        obs = defaultdict(list)
+        for k, b in enumerate(bases):
+            if b is not None:
+                for i in range(9):
+                    obs[b + i].append((k, classes[k][i]))
+
+        def score(k, sh):
+            ok = bad = 0
+            for i in range(9):
+                for kk, c in obs.get(bases[k] + sh + i, []):
+                    if kk == k:
+                        continue
+                    v = _compare(classes[k][i], c)
+                    if v:
+                        ok += v[0]
+                        bad += v[1]
+            return ok, bad
+
+        changes = {}
+        for k, b in enumerate(bases):
+            if b is None:
+                continue
+            ok, bad = score(k, 0)
+            if bad < 3 or bad <= ok:
+                continue
+            best = None
+            for sh in (-9, 9, -18, 18, -27, 27):
+                o2, b2 = score(k, sh)
+                if o2 >= 3 and b2 <= 0.1 * (o2 + b2) and (best is None or o2 > best[1]):
+                    best = (sh, o2)
+            changes[k] = best[0] if best else None
+        if not changes:
+            break
+        for k, sh in changes.items():
+            if sh is None:
+                bases[k] = None
+                dropped += 1
+            else:
+                bases[k] += sh
+                fixed += 1
+    notes = []
+    if fixed or dropped:
+        notes.append(f"pojedyncze strony: poprawiono numer {fixed}, odrzucono sprzecznych {dropped}")
+    return bases, notes
