@@ -68,6 +68,16 @@ def test_decode_sequence_allows_real_jump():
 
 def test_transition_prefers_next_page():
     assert D.transition(100, 109) < D.transition(100, 100) < D.transition(100, 118) < D.transition(100, 5000)
+    assert D.transition(100, 91) == D.transition(100, 109)        # nagranie od tyłu: tak samo naturalne
+
+
+def test_decode_sequence_backwards_with_direction_changes():
+    rng = np.random.default_rng(4)
+    truth = [400000 - 9 * k for k in range(15)]                    # od tyłu
+    truth += [truth[-1] + 9 * k for k in range(1, 6)]              # autor cofa (w przód)
+    truth += [truth[-1] - 9 * k for k in range(1, 8)]              # i znów od tyłu
+    costs = [_fake_costs(n, rng, wrong_digit=(2, 9, 8) if 5 <= k <= 6 else None) for k, n in enumerate(truth)]
+    assert [s[0] for s in D.decode_sequence(costs)] == truth
 
 
 # ---------- scalanie obserwacji ----------
@@ -241,3 +251,39 @@ def test_symbol_model_row_features():
     m = SymbolModel.fit(F, y, per_class=2, codes=["X", "Y"], rows=rows, row_weight=0.5)
     assert m.centroids.shape[1] == 5 + 3
     assert m.with_rows(F[:4], rows[:4]).shape == (4, 8)
+
+
+# ---------- sieć figur (MLP), strażnik listka, wiele wzorców ----------
+def test_mlp_symbol_model_roundtrip_and_leaf_guard(tmp_path):
+    from hotfun.cam.mlp import MLP
+    from hotfun.cam.symbols import cell_features, extra_features, leaf_score
+    rng = np.random.default_rng(0)
+    yellow = np.full((40, 40, 3), (40, 40, 40), np.uint8); cv2.circle(yellow, (20, 20), 13, (60, 220, 240), -1)
+    leafy = yellow.copy(); cv2.circle(leafy, (29, 12), 4, (60, 200, 40), -1)          # zielony listek
+    orange = np.full((40, 40, 3), (40, 40, 40), np.uint8); cv2.circle(orange, (20, 20), 13, (30, 120, 250), -1)
+    crops = np.stack([yellow] * 30 + [orange] * 30).astype(np.uint8)
+    crops = np.clip(crops.astype(int) + rng.integers(-6, 7, crops.shape), 0, 255).astype(np.uint8)
+    y = np.array([CODES.index("C")] * 30 + [CODES.index("P")] * 30)
+    X = np.hstack([cell_features(crops), extra_features(crops)])
+    classes = np.array(sorted(set(y.tolist()))); mu, sd = X.mean(0), X.std(0) + 1e-6
+    net = MLP(X.shape[1], 2).fit(((X - mu) / sd).astype(np.float32), np.searchsorted(classes, y), epochs=30)
+    m = SymbolModel(np.zeros((1, 1), np.float32), np.zeros(1, np.int32), list(CODES), 0.0,
+                    {"W1": net.W1, "b1": net.b1, "W2": net.W2, "b2": net.b2, "mu": mu.astype(np.float32),
+                     "sd": sd.astype(np.float32), "classes": classes.astype(np.int32),
+                     "leaf_guard": np.array([CODES.index("C"), 0.01], np.float32)})
+    m.save(tmp_path / "s.npz"); m2 = SymbolModel.load(tmp_path / "s.npz")
+    cls, conf = m2.classify(np.stack([yellow, orange]))
+    assert [CODES[c] for c in cls] == ["C", "P"] and conf.min() > 0.5
+    assert leaf_score(leafy) >= 0.01 > leaf_score(yellow)
+    cls, conf = m2.classify(np.stack([leafy]))
+    assert not (CODES[cls[0]] == "C" and conf[0] > 0)        # „cytryna z listkiem” nigdy nie jest pewna
+
+
+def test_red_profile_has_two_views():
+    from hotfun.cam.align import Aligner
+    prof = Profile.load(ROOT / "profiles" / "czerwona")
+    assert len(prof.references) == 2
+    al = Aligner(prof)
+    assert len(al.refs) == 2 and all(len(r[0]) > 200 for r in al.refs)
+    H, inl = al.align(prof.extra_refs[0][0])                 # drugi wzorzec dopasowuje się sam do siebie
+    assert H is not None and inl > 200 and al.cur == 1

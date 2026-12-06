@@ -1,6 +1,6 @@
 {
  "name": "czerwona",
- "description": "Hot Fun \u2014 maszyna CZERWONA (panel FINDER). Historia gier, 9 uk\u0142ad\u00f3w 5x3, numer gry pod uk\u0142adem.",
+ "description": "Hot Fun — maszyna CZERWONA (panel FINDER). Historia gier, 9 układów 5x3, numer gry pod układem.",
  "reference_image": "reference.png",
  "reference_corners": [
   [
@@ -631,7 +631,7 @@
  "cell_size": 40,
  "number_size": [
   128,
-  32
+  52
  ],
  "sample_fps": 15.0,
  "change_threshold": 0.05,
@@ -644,5 +644,31 @@
   4,
   5,
   6
- ]
+ ],
+ "extra_references": [
+  {
+   "image": "reference2.png",
+   "corners": [
+    [
+     165.3000030517578,
+     499.20001220703125
+    ],
+    [
+     493.0,
+     523.7999877929688
+    ],
+    [
+     522.5999755859375,
+     713.2999877929688
+    ],
+    [
+     118.69999694824219,
+     669.9000244140625
+    ]
+   ],
+   "note": "ujęcie z dołu (filmy 250-465 tys.)"
+  }
+ ],
+ "number_band": 20,
+ "min_symbol_conf": 0.9
 }

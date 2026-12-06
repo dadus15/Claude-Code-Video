@@ -27,6 +27,13 @@ class Profile:
     min_inliers: int
     number_lengths: tuple = (5, 6)   # dopuszczalne liczby cyfr numeru gry
     raw: dict = field(default_factory=dict)
+    # dodatkowe wzorce (inne ujęcia tej samej maszyny): lista (obraz BGR, homografia wzorzec -> płótno)
+    extra_refs: list = field(default_factory=list)
+
+    @property
+    def references(self) -> list:
+        """Wszystkie wzorce: [(obraz, H_ref)], pierwszy = główny."""
+        return [(self.reference, self.H_ref)] + list(self.extra_refs)
 
     @classmethod
     def load(cls, path: str | Path) -> "Profile":
@@ -38,10 +45,13 @@ class Profile:
         gx, gy, gw, gh = d["grid_rect"]
         dst = np.float32([[gx, gy], [gx + gw, gy], [gx + gw, gy + gh], [gx, gy + gh]])
         H = cv2.getPerspectiveTransform(np.float32(d["reference_corners"]), dst)
+        extra = []
+        for e in d.get("extra_references", []):
+            extra.append((imread(root / e["image"]), cv2.getPerspectiveTransform(np.float32(e["corners"]), dst)))
         return cls(root, ref, H, tuple(d["canvas"]), np.array(d["cells"], np.float32),
                    np.array(d["numbers"], np.float32), int(d["cell_size"]), tuple(d["number_size"]),
                    float(d["sample_fps"]), float(d["change_threshold"]), int(d["min_page_samples"]),
-                   int(d["min_inliers"]), tuple(d.get("number_lengths", (5, 6))), d)
+                   int(d["min_inliers"]), tuple(d.get("number_lengths", (5, 6))), d, extra)
 
     @property
     def symbols(self) -> dict:

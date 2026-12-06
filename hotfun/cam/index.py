@@ -37,16 +37,15 @@ class PageResult:
 def analyze_page(prof: Profile, sym: SymbolModel, dig: DigitModel, page) -> PageResult:
     crops = prof.cell_crops(page.image)
     valid = prof.cell_valid(page.valid)
-    feats = cell_features(crops.reshape(-1, *crops.shape[2:]))
     rows = np.repeat(np.arange(9) // 3, 15)            # rząd układów każdej komórki
-    cls, conf = sym.predict(sym.with_rows(feats, rows))
+    cls, conf = sym.classify(crops.reshape(-1, *crops.shape[2:]), rows)
     cls, conf = cls.reshape(9, 15), conf.reshape(9, 15)
     cls = np.where(valid & (conf >= float(prof.raw.get("min_symbol_conf", MIN_CONF))), cls, UNKNOWN)
     costs = {}
     vmask = cv2.merge([page.valid] * 3)
     for i, (c, m) in enumerate(zip(prof.number_crops(page.image), prof.number_crops(vmask))):
-        if m.size and (m[..., 0] > 0).mean() > 0.95:
-            nc = number_costs(dig, c, prof.number_lengths)
+        if m.size and (m[..., 0] > 0).mean() > 0.9:
+            nc = number_costs(dig, c, prof.number_lengths, prof.raw.get("number_band"))
             if nc:
                 costs[i] = nc
     return PageResult(page.t_start, page.t_end, page.n_frames, page.inliers, cls, conf, costs)
@@ -230,39 +229,65 @@ def merge_observations(obs: list[tuple[np.ndarray, np.ndarray]], n_cls: int | No
 def index_video(path: str, profile_dir: str, db_path: str | Path, workers: int | None = None,
                 segment_s: float | None = None, pages_dir: str | None = None,
                 progress: Callable[[dict], None] | None = None) -> dict:
-    """`progress` dostaje zdarzenia postępu (patrz hotfun.cam.status.ConsoleStatus)."""
-    info = probe(path)
+    """Jeden plik (zgodność wstecz) — patrz index_videos."""
+    return index_videos([path], profile_dir, db_path, workers, segment_s,
+                        [pages_dir] if pages_dir else None, progress)[0]
+
+
+def index_videos(paths: list[str], profile_dir: str, db_path: str | Path, workers: int | None = None,
+                 segment_s: float | None = None, pages_dirs: list[str] | None = None,
+                 progress: Callable[[dict], None] | None = None) -> list[dict]:
+    """Indeksuje wiele plików naraz: odcinki WSZYSTKICH plików trafiają do jednej puli procesów,
+    więc procesor jest w pełni zajęty także na granicach plików. Plik, którego odcinki są gotowe,
+    jest od razu dekodowany i zapisywany do bazy (w głównym procesie), a pula liczy dalej.
+    `progress` dostaje zdarzenia postępu (patrz hotfun.cam.status.ConsoleStatus)."""
     prof = Profile.load(profile_dir)
     workers = workers or default_workers()
     # jeden wątek obliczeń na proces (procesów jest tyle, ile rdzeni); inaczej biblioteki
     # numeryczne (OpenBLAS/MKL) uruchamiają własne wątki i procesy wzajemnie się zagłuszają
     for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
         os.environ[var] = "1"
-    if pages_dir:
-        os.makedirs(pages_dir, exist_ok=True)
-    if not segment_s:
-        # ~6 odcinków na proces: wszystkie rdzenie kończą prawie równocześnie (bez bezczynnej końcówki)
-        segment_s = float(np.clip(info.duration / (workers * 6), 30.0, 120.0))
+    infos = [probe(p) for p in paths]
+    pages_dirs = pages_dirs or [None] * len(paths)
+    for d in pages_dirs:
+        if d:
+            os.makedirs(d, exist_ok=True)
+    total = sum(i.duration for i in infos)
+    seg = segment_s or float(np.clip(total / (workers * 6), 30.0, 120.0))
     overlap = 2.0
-    starts = list(np.arange(0.0, info.duration, segment_s))
-    jobs = [(float(s), float(min(segment_s + overlap, info.duration - s)), float(s + segment_s)) for s in starts]
+    jobs = []      # (nr pliku, start, długość, do kiedy, id odcinka)
+    for vi, info in enumerate(infos):
+        for st in np.arange(0.0, info.duration, seg):
+            jobs.append((vi, float(st), float(min(seg + overlap, info.duration - st)), float(st + seg), len(jobs)))
     t0 = time.time()
     report = progress or (lambda ev: None)
-    report({"type": "start", "duration": info.duration, "workers": workers, "segments": len(jobs),
-            "name": Path(path).name})
-    results: list[list[PageResult] | None] = [None] * len(jobs)
+    report({"type": "start", "duration": total, "workers": workers, "segments": len(jobs),
+            "name": ", ".join(Path(p).name for p in paths)})
+    results: dict[int, list] = {i: [None] * sum(1 for j in jobs if j[0] == i) for i in range(len(paths))}
+    left = {i: len(results[i]) for i in results}
+    order_in_video = {}
+    for j in jobs:
+        order_in_video[j[4]] = sum(1 for q in jobs if q[0] == j[0] and q[4] < j[4])
+    stats = [None] * len(paths)
+
+    def finished(vi: int) -> None:
+        stats[vi] = _finalize(paths[vi], infos[vi], prof, results[vi], db_path, t0, report)
+
     if workers == 1:
         class _Direct:              # w tym samym procesie: zdarzenia od razu do statusu
             put = staticmethod(report)
-        for i, (s, d, k) in enumerate(jobs):
-            results[i] = _segment(path, str(profile_dir), s, d, k, pages_dir, i, _Direct)
+        for vi, st, du, ku, sid in jobs:
+            results[vi][order_in_video[sid]] = _segment(paths[vi], str(profile_dir), st, du, ku, pages_dirs[vi], sid, _Direct)
+            left[vi] -= 1
+            if not left[vi]:
+                finished(vi)
     else:
         ctx = multiprocessing.get_context("spawn")
         with ctx.Manager() as mgr:
             q = mgr.Queue()
             with ProcessPoolExecutor(max_workers=workers, mp_context=ctx) as ex:
-                futs = {ex.submit(_segment, path, str(profile_dir), s, d, k, pages_dir, i, q): i
-                        for i, (s, d, k) in enumerate(jobs)}
+                futs = {ex.submit(_segment, paths[vi], str(profile_dir), st, du, ku, pages_dirs[vi], sid, q): (vi, sid)
+                        for vi, st, du, ku, sid in jobs}
                 pending = set(futs)
                 while pending:
                     done, pending = wait(pending, timeout=0.3, return_when=FIRST_COMPLETED)
@@ -272,8 +297,18 @@ def index_video(path: str, profile_dir: str, db_path: str | Path, workers: int |
                         except Exception:
                             break
                     for f in done:
-                        results[futs[f]] = f.result()
-    report({"type": "phase", "text": "Analiza nagrania zakończona. Odczyt numerów gier dla całej sekwencji stron..."})
+                        vi, sid = futs[f]
+                        results[vi][order_in_video[sid]] = f.result()
+                        left[vi] -= 1
+                        if not left[vi]:
+                            finished(vi)       # pula liczy w tym czasie odcinki pozostałych plików
+    report({"type": "done"})
+    return stats
+
+
+def _finalize(path: str, info, prof: Profile, results: list, db_path, t0: float, report) -> dict:
+    """Dekodowanie numerów całego pliku i zapis jego gier do bazy."""
+    report({"type": "phase", "text": f"{Path(path).name}: odczyt numerów gier dla całej sekwencji stron..."})
     pages = [p for r in results for p in r]
     pages.sort(key=lambda p: p.t_start)
 
@@ -295,7 +330,7 @@ def index_video(path: str, profile_dir: str, db_path: str | Path, workers: int |
                 g["first"] = (pid, i + 1, p.t_start, p.t_end)
                 g["cost"] = cost
 
-    report({"type": "phase", "text": f"Zapis {len(games)} gier do bazy {db_path}..."})
+    report({"type": "phase", "text": f"{Path(path).name}: zapis {len(games)} gier do bazy {db_path}..."})
     db = open_db(db_path)
     vpath = str(Path(path).resolve())
     old = db.execute("SELECT id FROM videos WHERE path=?", (vpath,)).fetchone()
@@ -343,7 +378,6 @@ def index_video(path: str, profile_dir: str, db_path: str | Path, workers: int |
     db.commit()
     total = db.execute("SELECT COUNT(*), COUNT(DISTINCT video_id) FROM games").fetchone()
     db.close()
-    report({"type": "done"})
     return {"mode": "camera", "video": vpath, "duration": info.duration, "fps": info.fps,
             "n_pages": len(pages), "n_games": len(games), "game_min": gmin, "game_max": gmax,
             "merged_with_existing": merged, "db_games_total": total[0], "db_videos": total[1],

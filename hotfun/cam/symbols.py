@@ -53,26 +53,87 @@ def cell_features(crops: np.ndarray) -> np.ndarray:
     return np.concatenate([small, 1.5 * hist, 0.8 * vh], axis=1).astype(np.float32)
 
 
+# ----------------------------------------------------------------------------- cechy v2 (listek, kształt)
+def _hog(gray32: np.ndarray) -> np.ndarray:
+    """Histogram kierunków gradientu: siatka 4x4 komórek po 8x8 px, 9 kierunków, normalizacja L2."""
+    g = gray32.astype(np.float32)
+    gx, gy = cv2.Sobel(g, cv2.CV_32F, 1, 0, ksize=1), cv2.Sobel(g, cv2.CV_32F, 0, 1, ksize=1)
+    mag = np.sqrt(gx * gx + gy * gy); ang = (np.arctan2(gy, gx) % np.pi) / np.pi * 9
+    b = np.minimum(ang.astype(np.int32), 8)
+    out = np.zeros((4, 4, 9), np.float32)
+    for i in range(4):
+        for j in range(4):
+            out[i, j] = np.bincount(b[i*8:(i+1)*8, j*8:(j+1)*8].ravel(), weights=mag[i*8:(i+1)*8, j*8:(j+1)*8].ravel(), minlength=9)
+    v = out.reshape(-1)
+    return v / (np.linalg.norm(v) + 1e-6)
+def extra_features(crops):
+    """(N,S,S,3) -> mapa zieleni 8x8 (listek, ogonek) + mapa nasycenia 6x6 + HOG 32x32 (kształt)."""
+    out = []
+    for c in crops:
+        c = c[4:-4, 4:-4]
+        hsv = cv2.cvtColor(c, cv2.COLOR_BGR2HSV).astype(np.float32)
+        h, s, v = hsv[..., 0], hsv[..., 1] / 255, hsv[..., 2] / 255
+        green = ((h > 35) & (h < 90)).astype(np.float32) * s * v
+        g8 = cv2.resize(green, (8, 8), interpolation=cv2.INTER_AREA).reshape(-1) * 3.0
+        sat6 = cv2.resize(s * v, (6, 6), interpolation=cv2.INTER_AREA).reshape(-1)
+        gray = cv2.resize(cv2.cvtColor(c, cv2.COLOR_BGR2GRAY), (32, 32), interpolation=cv2.INTER_AREA)
+        out.append(np.concatenate([g8, sat6, _hog(gray) * 1.5]))
+    return np.array(out, np.float32)
+
+
+def leaf_score(c: np.ndarray) -> float:
+    """Udział wyraźnej zieleni (listek pomarańczy) w komórce, bez dolnego brzegu (ramka/linia)."""
+    hsv = cv2.cvtColor(c[3:-8, 3:-3], cv2.COLOR_BGR2HSV).astype(np.float32)
+    h, s, v = hsv[..., 0], hsv[..., 1] / 255, hsv[..., 2] / 255
+    return float(((h > 38) & (h < 85) & (s > 0.35) & (v > 0.35)).mean())
+
+
 @dataclass
 class SymbolModel:
     centroids: np.ndarray    # (K, D)
     labels: np.ndarray       # (K,) indeks klasy w self.codes albo -1 (śmieci: odblask, strzałka)
     codes: list | None = None   # kody figur tej maszyny (domyślnie Hot Fun)
     row_weight: float = 0.0     # >0: cechy uzupełnione o rząd układów (0..2) — wzorce osobne dla oświetlenia
+    net: dict | None = None     # sieć neuronowa (zamiast centroidów): W1 b1 W2 b2 mu sd classes
 
     def __post_init__(self):
         if self.codes is None:
             self.codes = list(CODES)
 
     def save(self, path) -> None:
+        extra = {f"net_{k}": v for k, v in (self.net or {}).items()}
         np.savez_compressed(path, centroids=self.centroids, labels=self.labels, codes=json.dumps(self.codes),
-                            row_weight=self.row_weight)
+                            row_weight=self.row_weight, **extra)
 
     @classmethod
     def load(cls, path) -> "SymbolModel":
         z = np.load(path)
         rw = float(z["row_weight"]) if "row_weight" in z.files else 0.0
-        return cls(z["centroids"], z["labels"], json.loads(str(z["codes"])), rw)
+        net = {k[4:]: z[k] for k in z.files if k.startswith("net_")} or None
+        return cls(z["centroids"], z["labels"], json.loads(str(z["codes"])), rw, net)
+
+    # --- jedna funkcja dla wszystkich rodzajów modeli: wycinki komórek -> (klasa, pewność) ---
+    def classify(self, crops: np.ndarray, rows: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
+        """crops (N,S,S,3). Sieć: pewność = prawdopodobieństwo klasy (0..1); centroidy: margines."""
+        f = cell_features(crops)
+        if self.net is None:
+            return self.predict(self.with_rows(f, rows if rows is not None else np.zeros(len(f), int)))
+        x = np.hstack([f, extra_features(crops)])
+        z = ((x - self.net["mu"]) / self.net["sd"]).astype(np.float32)
+        h = np.maximum(z @ self.net["W1"] + self.net["b1"], 0)
+        o = h @ self.net["W2"] + self.net["b2"]
+        o -= o.max(1, keepdims=True)
+        pr = np.exp(o)
+        pr /= pr.sum(1, keepdims=True)
+        k = pr.argmax(1)
+        cls = self.net["classes"][k].astype(np.int32)
+        conf = pr[np.arange(len(k)), k].astype(np.float32)
+        if "leaf_guard" in self.net:      # figura bez listka (np. cytryna) z wyraźną zielenią: niepewna
+            gcls, gth = int(self.net["leaf_guard"][0]), float(self.net["leaf_guard"][1])
+            for i in np.where(cls == gcls)[0]:
+                if leaf_score(crops[i]) >= gth:
+                    conf[i] = 0.0
+        return cls, conf
 
     def with_rows(self, feats: np.ndarray, rows: np.ndarray) -> np.ndarray:
         """Dokleja do cech informację o rzędzie układów (gdy model jej używa)."""

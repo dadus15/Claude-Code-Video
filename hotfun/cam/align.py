@@ -48,54 +48,57 @@ def screen_scale(prof: Profile, H: np.ndarray) -> float:
 
 
 class Aligner:
+    """Dopasowanie klatki do wzorca. Profil może mieć kilka wzorców (różne ujęcia tej samej maszyny):
+    najpierw próbowany jest wzorzec, który zadziałał ostatnio, potem pozostałe."""
+
     def __init__(self, prof: Profile, n_features: int = 3000, static_only: bool = False):
         self.prof = prof
         self.sift = cv2.SIFT_create(nfeatures=n_features)
-        g = cv2.cvtColor(prof.reference, cv2.COLOR_BGR2GRAY)
-        cw, ch = prof.canvas
-        poly = np.float32([[0, 0], [cw, 0], [cw, ch], [0, ch]]).reshape(-1, 1, 2)
-        poly = cv2.perspectiveTransform(poly, np.linalg.inv(prof.H_ref)).astype(np.int32)
-        mask = np.zeros(g.shape, np.uint8)
-        cv2.fillPoly(mask, [poly], 255)   # tylko płaszczyzna ekranu gry
-        if static_only:
-            # tylko STAŁE elementy ekranu: punkty na figurach wzorca nigdy nie pasują do innej strony
-            # (tam są inne figury) — to byłyby same fałszywe pary i zbędny koszt dopasowania
-            sm = cv2.warpPerspective(static_mask(prof), np.linalg.inv(prof.H_ref), (g.shape[1], g.shape[0]),
-                                     flags=cv2.INTER_NEAREST)
-            mask = cv2.bitwise_and(mask, sm)
-        # dopasowanie może być liczone w zmniejszonej skali (szybciej i stabilniej dla filmów HD);
-        # współrzędne zawsze wracają do pełnej rozdzielczości klatki
         self.s = float(prof.raw.get("align_scale", 1.0))
-        if self.s < 1.0:
-            g = cv2.resize(g, None, fx=self.s, fy=self.s, interpolation=cv2.INTER_AREA)
-            mask = cv2.resize(mask, (g.shape[1], g.shape[0]), interpolation=cv2.INTER_NEAREST)
-        self.kr, self.dr = self.sift.detectAndCompute(g, mask)
-        self.kr_pts = np.float32([k.pt for k in self.kr]).reshape(-1, 2) / self.s
         self.matcher = cv2.BFMatcher(cv2.NORM_L2)
-
-    def small(self, gray: np.ndarray) -> np.ndarray:
-        """Szara klatka w skali dopasowania."""
-        if self.s >= 1.0:
-            return gray
-        return cv2.resize(gray, None, fx=self.s, fy=self.s, interpolation=cv2.INTER_AREA)
-
-    @staticmethod
-    def normalize(gray: np.ndarray) -> np.ndarray:
-        """Wyrównanie jasności i kontrastu klatki (odporność śledzenia na migotanie ekranu)."""
-        m, sd = cv2.meanStdDev(gray)
-        g = (gray.astype(np.float32) - float(m[0, 0])) * (48.0 / max(float(sd[0, 0]), 1.0)) + 128.0
-        return np.clip(g, 0, 255).astype(np.uint8)
+        self.refs = []          # [(punkty kluczowe w pełnej skali (N,2), deskryptory, H_ref)]
+        cw, ch = prof.canvas
+        for img, H_ref in prof.references:
+            g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+            poly = np.float32([[0, 0], [cw, 0], [cw, ch], [0, ch]]).reshape(-1, 1, 2)
+            poly = cv2.perspectiveTransform(poly, np.linalg.inv(H_ref)).astype(np.int32)
+            mask = np.zeros(g.shape, np.uint8)
+            cv2.fillPoly(mask, [poly], 255)   # tylko płaszczyzna ekranu gry
+            if static_only:
+                sm = cv2.warpPerspective(static_mask(prof), np.linalg.inv(H_ref), (g.shape[1], g.shape[0]),
+                                         flags=cv2.INTER_NEAREST)
+                mask = cv2.bitwise_and(mask, sm)
+            if self.s < 1.0:
+                g = cv2.resize(g, None, fx=self.s, fy=self.s, interpolation=cv2.INTER_AREA)
+                mask = cv2.resize(mask, (g.shape[1], g.shape[0]), interpolation=cv2.INTER_NEAREST)
+            kr, dr = self.sift.detectAndCompute(g, mask)
+            self.refs.append((np.float32([k.pt for k in kr]).reshape(-1, 2) / self.s, dr, H_ref))
+        self.kr, self.dr = self.refs[0][0], self.refs[0][1]   # zgodność wstecz (główny wzorzec)
+        self.cur = 0            # wzorzec, który zadziałał ostatnio
 
     def align(self, frame: np.ndarray, guess: np.ndarray | None = None,
               gray: np.ndarray | None = None) -> tuple[np.ndarray | None, int]:
-        """Homografia klatka -> płótno kanoniczne i liczba zgodnych punktów (inliers).
-
-        `guess` (przybliżona homografia, np. ze śledzenia) przyspiesza i uodparnia dopasowanie:
-        SIFT liczony jest tylko w obszarze ekranu automatu, a pary punktów niezgodne
-        z przewidywaniem są odrzucane przed RANSAC. Wynik ma pełną precyzję SIFT.
-        """
+        """Homografia klatka -> płótno i liczba zgodnych punktów. Próbuje wzorców od ostatnio udanego."""
         if gray is None:
             gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        order = [self.cur] + [i for i in range(len(self.refs)) if i != self.cur]
+        best = (None, 0)
+        for i in order:
+            H, inl = self._align_one(gray, guess, i)
+            if H is not None and inl > best[1]:
+                best = (H, inl)
+                if inl >= 2 * self.prof.min_inliers:     # pewne dopasowanie: nie trzeba szukać dalej
+                    self.cur = i
+                    break
+                self.cur = i
+        return best
+
+    def _align_one(self, gray: np.ndarray, guess: np.ndarray | None, ref_i: int) -> tuple[np.ndarray | None, int]:
+        """Dopasowanie do jednego wzorca. `guess` (przybliżona homografia, np. ze śledzenia):
+        SIFT liczony tylko w obszarze ekranu, pary niezgodne z przewidywaniem odrzucane."""
+        kr_pts, dr, H_ref = self.refs[ref_i]
+        if dr is None or len(kr_pts) < 12:
+            return None, 0
         ox = oy = 0
         roi = gray
         if guess is not None and not plausible(guess, self.prof, gray.shape):
@@ -116,15 +119,15 @@ class Aligner:
         k, d = self.sift.detectAndCompute(roi, None)
         if d is None or len(k) < 20:
             return None, 0
-        good = [p[0] for p in self.matcher.knnMatch(d, self.dr, k=2)
+        good = [p[0] for p in self.matcher.knnMatch(d, dr, k=2)
                 if len(p) == 2 and p[0].distance < 0.75 * p[1].distance]
         if len(good) < 12:
             return None, 0
         src = np.float32([k[m.queryIdx].pt for m in good]) / self.s + np.float32([ox, oy])
-        dst = self.kr_pts[[m.trainIdx for m in good]]
+        dst = kr_pts[[m.trainIdx for m in good]]
         if guess is not None:   # odrzuć pary sprzeczne z przewidywaniem (na płótnie > 25 px)
             a = cv2.perspectiveTransform(src.reshape(-1, 1, 2), guess).reshape(-1, 2)
-            b = cv2.perspectiveTransform(dst.reshape(-1, 1, 2), self.prof.H_ref).reshape(-1, 2)
+            b = cv2.perspectiveTransform(dst.reshape(-1, 1, 2), H_ref).reshape(-1, 2)
             ok = np.linalg.norm(a - b, axis=1) < 25
             if ok.sum() >= 12:
                 src, dst = src[ok], dst[ok]
@@ -133,10 +136,23 @@ class Aligner:
         H, inl = cv2.findHomography(src, dst, cv2.USAC_MAGSAC, 3.0 / self.s, maxIters=5000, confidence=0.9999)
         if H is None:
             return None, 0
-        Hc = self.prof.H_ref @ H
+        Hc = H_ref @ H
         if not plausible(Hc, self.prof, gray.shape):
             return None, 0
         return Hc, int(inl.sum())
+
+    def small(self, gray: np.ndarray) -> np.ndarray:
+        """Szara klatka w skali dopasowania."""
+        if self.s >= 1.0:
+            return gray
+        return cv2.resize(gray, None, fx=self.s, fy=self.s, interpolation=cv2.INTER_AREA)
+
+    @staticmethod
+    def normalize(gray: np.ndarray) -> np.ndarray:
+        """Wyrównanie jasności i kontrastu klatki (odporność śledzenia na migotanie ekranu)."""
+        m, sd = cv2.meanStdDev(gray)
+        g = (gray.astype(np.float32) - float(m[0, 0])) * (48.0 / max(float(sd[0, 0]), 1.0)) + 128.0
+        return np.clip(g, 0, 255).astype(np.uint8)
 
     def warp(self, frame: np.ndarray, H: np.ndarray) -> np.ndarray:
         return cv2.warpPerspective(frame, H, self.prof.canvas, flags=cv2.INTER_LINEAR)

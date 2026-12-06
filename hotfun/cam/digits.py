@@ -38,7 +38,7 @@ def _norm(v: np.ndarray) -> np.ndarray:
 
 
 def digit_variants(crop: np.ndarray, n_digits: int = 6, text_w: int | None = None,
-                   shifts=SHIFTS, return_outside: bool = False):
+                   shifts=SHIFTS, return_outside: bool = False, band_h: int | None = None):
     """(n_digits, len(shifts), D) cechy cyfr w kilku przesunięciach albo None (brak tekstu).
 
     Z `return_outside=True` zwraca też, jaka część "tuszu" leży poza oknem tekstu
@@ -51,8 +51,13 @@ def digit_variants(crop: np.ndarray, n_digits: int = 6, text_w: int | None = Non
     rp = w.mean(1)
     if rp.max() < 0.15:
         return None
-    rows = np.where(rp > 0.35 * rp.max())[0]
-    y0, y1 = int(rows[0]), int(rows[-1]) + 1
+    if band_h and band_h <= w.shape[0]:
+        # wyższa ramka: znajdź pionowy pas tekstu o stałej wysokości (numer bywa przesunięty w pionie)
+        y0 = int(np.convolve(rp, np.ones(band_h), "valid").argmax())
+        y1 = y0 + band_h
+    else:
+        rows = np.where(rp > 0.35 * rp.max())[0]
+        y0, y1 = int(rows[0]), int(rows[-1]) + 1
     if y1 - y0 < 5:
         return None
     cp = w[y0:y1].mean(0)
@@ -153,14 +158,14 @@ def decode_page(model: DigitModel, crops: list[np.ndarray], lengths=(5, 6)) -> P
 
 # ----------------------------------------------------------------------------- sekwencja stron
 def number_costs(model: DigitModel, crop: np.ndarray | None,
-                 lengths=(5, 6)) -> dict[int, np.ndarray]:
+                 lengths=(5, 6), band_h: int | None = None) -> dict[int, np.ndarray]:
     """{liczba cyfr: (L, 10) koszty} dla jednego wycinka numeru."""
     out = {}
     if crop is None or crop.size == 0:
         return out
     w = deskew(whiteness(crop))          # przygotowanie obrazu raz, dla wszystkich długości
     for L in lengths:
-        r = digit_variants(w, L, return_outside=True)
+        r = digit_variants(w, L, return_outside=True, band_h=band_h)
         if r is None:
             continue
         v, outside = r
@@ -168,11 +173,12 @@ def number_costs(model: DigitModel, crop: np.ndarray | None,
     return out
 
 
-def page_costs(model: DigitModel, crops: list[np.ndarray | None], lengths=(5, 6)) -> dict[int, dict]:
+def page_costs(model: DigitModel, crops: list[np.ndarray | None], lengths=(5, 6),
+               band_h: int | None = None) -> dict[int, dict]:
     """{pozycja 0..8: {liczba cyfr: (L, 10) koszty}} dla widocznych numerów strony."""
     out = {}
     for i, c in enumerate(crops):
-        nc = number_costs(model, c, lengths)
+        nc = number_costs(model, c, lengths, band_h)
         if nc:
             out[i] = nc
     return out
@@ -266,20 +272,22 @@ def _evidence_candidates(costs: dict, n_digits: int, top: int) -> list[int]:
 
 
 def transition(prev: int, n: int) -> float:
-    """Koszt przejścia między kolejnymi stronami (normalnie +9, czyli następna strona)."""
-    d = n - prev
+    """Koszt przejścia między kolejnymi stronami. Kierunek jest bez znaczenia: nagrania idą do przodu
+    (+9), od tyłu (-9) albo zmieniają kierunek (autor cofa/przewija historię)."""
+    d = abs(n - prev)
     if d == 9:
         return 0.0
     if d == 0:
         return 1.0          # ta sama strona widziana dwa razy
-    if d in (18, 27, -9):
-        return 2.5          # pominięta strona / cofnięcie
-    return 30.0             # dowolny skok (np. przewinięcie wielu stron)
+    if d in (18, 27):
+        return 2.5          # pominięta strona
+    return 30.0             # dowolny skok (np. przewinięcie wielu stron, cięcie nagrania)
 
 
 def _transition_vec(d: np.ndarray, jump: float) -> np.ndarray:
+    d = np.abs(d)
     t = np.full(d.shape, jump, np.float64)
-    t[(d == 18) | (d == 27) | (d == -9)] = 2.5
+    t[(d == 18) | (d == 27)] = 2.5
     t[d == 0] = 1.0
     t[d == 9] = 0.0
     return t
@@ -308,20 +316,24 @@ def decode_sequence(all_costs: list[dict[int, np.ndarray]], n_digits: int = 6, t
         gap = 1 if prev_k is None else k - prev_k
         cand = set(ev[k])
         if k + 1 < n_pages:
-            cand |= {c - 9 for c in ev[k + 1][:3]}
+            cand |= {c + dd for c in ev[k + 1][:3] for dd in (-9, 9)}
         if len(S_n):
             best = S_n[np.lexsort((S_n, S_c))[:keep]]
             for st in best:
-                base = int(st) + 9 * gap
-                cand |= {base, base - 9, base + 9}
+                for sgn in (1, -1):              # nagranie może iść w przód albo od tyłu
+                    base = int(st) + sgn * 9 * gap
+                    cand |= {base, base - 9, base + 9}
+                cand.add(int(st))
         C = np.array(sorted(n for n in cand if n >= 0), np.int64)
         if not len(C):
             continue
         e = emission_scale * emission_many(all_costs[k], C, n_digits)
         if len(S_n):
             w = 1.0 if gap == 1 else 0.7
-            d = (C[:, None] - 9 * (gap - 1)) - S_n[None, :]
-            tot = S_c[None, :] + w * _transition_vec(d, jump)
+            # strony bez numerów pomiędzy: dopuszczamy ciąg w przód albo w tył
+            d1 = (C[:, None] - 9 * (gap - 1)) - S_n[None, :]
+            d2 = (C[:, None] + 9 * (gap - 1)) - S_n[None, :]
+            tot = S_c[None, :] + w * np.minimum(_transition_vec(d1, jump), _transition_vec(d2, jump))
             j = tot.argmin(1)
             cost = tot[np.arange(len(C)), j] + e
             prevs = S_n[j]

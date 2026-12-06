@@ -312,18 +312,24 @@ def cmd_cam_index(a) -> int:
     if a.nowa:
         open_db(db, new=True).close()
     check_machine(db, machine)
+    from .cam.index import index_videos
+    total = 0.0
     for n, video in enumerate(a.video, 1):
         info = probe(video)
-        print(f"[{n}/{len(a.video)}] {video}  {info.width}x{info.height}  {info.fps:g} kl/s  "
-              f"długość {fmt_time(info.duration)}  -> baza {db}")
-        st = index_video(video, a.profile, db, workers=a.workers, segment_s=a.segment, pages_dir=a.save_pages,
-                         progress=status)
+        total += info.duration
+        print(f"[{n}/{len(a.video)}] {video}  {info.width}x{info.height}  {info.fps:g} kl/s  długość {fmt_time(info.duration)}")
+    print(f"Wszystkie pliki liczone razem w jednej puli procesów (łącznie {fmt_time(total)} nagrania) -> baza {db}")
+    pdirs = None
+    if a.save_pages:
+        pdirs = [str(Path(a.save_pages) / Path(v).stem) for v in a.video]
+    results = index_videos(a.video, a.profile, db, workers=a.workers, segment_s=a.segment, pages_dirs=pdirs,
+                           progress=status)
+    for video, st in zip(a.video, results):
         if not st["n_pages"]:
             print(f"   BŁĄD: w pliku {video} nie znaleziono ekranu automatu (0 stron). Zapisz klatkę i przyślij ją:\n"
                   f'   py -m hotfun frame "{video}" --at 00:10:00 --out klatka.png', file=sys.stderr)
             continue
-        print(f"   gotowe w {fmt_time(st['index_seconds'])}: stron {st['n_pages']}, gier {st['n_games']} "
-              f"(numery {st['game_min']}–{st['game_max']})"
+        print(f"   {Path(video).name}: stron {st['n_pages']}, gier {st['n_games']} (numery {st['game_min']}–{st['game_max']})"
               + (f", wspólnych z innymi plikami {st['merged_with_existing']}" if st["merged_with_existing"] else ""))
     _print_files(db)
     return 0
