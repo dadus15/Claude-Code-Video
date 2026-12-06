@@ -302,3 +302,23 @@ def test_range_from_name_and_bounded_decoding():
     free = [s[0] for s in D.decode_sequence(costs)]
     bounded = [s[0] for s in D.decode_sequence(costs, bounds=D.range_from_name("1-125000 czerwona.mp4"))]
     assert bounded == truth and free != truth
+
+
+def test_repair_shifts_misread_block_using_symbols():
+    from hotfun.cam.repair import repair
+    rng = np.random.default_rng(8)
+    true_layouts = {}
+    def layout(g):
+        if g not in true_layouts:
+            true_layouts[g] = rng.integers(0, 12, 15)
+        return true_layouts[g]
+    truth = [300000 - 9 * k for k in range(400)]                       # nagranie od tyłu
+    truth += [truth[-1] + 9 * k for k in range(1, 150)]                # autor cofa (te same gry jeszcze raz)
+    truth += [truth[-1] - 9 * k for k in range(1, 300)]
+    classes = [np.stack([layout(b + i) for i in range(9)]) for b in truth]
+    read = list(truth)
+    for k in range(600, 680):                                          # blok odczytany z błędem cyfry (+3000)
+        read[k] = truth[k] + 3000
+    fixed, notes = repair(read, classes)
+    assert fixed == truth, notes
+    assert any("+" in n or "-" in n for n in notes)

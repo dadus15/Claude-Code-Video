@@ -40,6 +40,9 @@ py -m hotfun cam-search --maszyna czerwona --uklad "S2PZZ 2PR13 A3WPP"
 - **Zakres numerów z nazwy pliku** (`--zakres auto`, domyślnie): `400-250 czerwona.mp4` oznacza gry
   250000–400000, a `1-125000 czerwona.mp4` gry 1–125000 (z zapasem 2%). Numer spoza zakresu jest odrzucany jako
   błąd odczytu. Własny zakres: `--zakres 250000-400000`, wyłączenie: `--zakres brak`.
+- **Naprawa numeracji na podstawie figur:** blok stron z błędnie odczytaną cyfrą (np. 2→3) „nakłada się”
+  na prawdziwe gry z innego miejsca nagrania, ale jego figury im przeczą. Program to wykrywa, przesuwa blok tak,
+  żeby zgadzał się z sąsiednimi stronami i treścią, a gdy to niemożliwe, odrzuca blok. Zmiany wypisuje w trakcie.
 - **Nagrania od tyłu, cofanie i przewijanie w przód** są obsługiwane: kierunek numeracji nie ma znaczenia,
   a gra widziana kilka razy jest scalana głosowaniem.
 - **Masz już bazę `gry.db` z zielonej maszyny?** Zmień jej nazwę na `gry_zielona.db`.

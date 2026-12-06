@@ -327,6 +327,10 @@ def _finalize(path: str, info, prof: Profile, results: list, db_path, t0: float,
         report({"type": "phase", "text": f"{Path(path).name}: zakres numerów {bounds[0]}–{bounds[1]}"})
     seq = decode_sequence([p.digit_costs for p in pages], max(prof.number_lengths), bounds=bounds or None)
     kept = drop_islands([b for b, _ in seq])
+    from .repair import repair
+    kept, notes = repair(kept, [p.classes for p in pages])
+    for n in notes:
+        report({"type": "phase", "text": f"{Path(path).name}: naprawa numeracji — {n}"})
     seq = [(k, c) if k is not None else (None, c) for k, (_, c) in zip(kept, seq)]
 
     games: dict[int, dict] = {}
