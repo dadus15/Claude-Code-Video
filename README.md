@@ -86,6 +86,16 @@ Podgląd znalezionej gry, czyli zapis klatki z zaznaczonym układem i rozpoznany
 py -m hotfun cam-game --maszyna zielona --game 155426 --out gra.png
 ```
 
+### Gotowa baza maszyny czerwonej
+[bazy/gry_czerwona.zip](bazy/gry_czerwona.zip): 362 215 gier z filmów 1-125000, 400-250, 460-400, 465-460 i 500-465
+(pokrycie: 98,0% gier 1–125 tys. i 95,9% gier 250–500 tys.). Rozpakuj `gry_czerwona.db` do folderu programu.
+Wyszukiwanie działa od razu, bez indeksowania. Kolejne filmy dopisujesz do tej bazy poleceniem `cam-index`.
+
+Jakość (test spójności: ta sama gra widziana kilka razy musi mieć te same figury):
+- rozbieżność figur między dwiema obserwacjami tej samej gry: 0,71% komórek (przed poprawkami 8,7%),
+- najczęstsza pozostała pomyłka to cytryna/pomarańcza w prześwietlonych kadrach; wątpliwe komórki dostają `?`,
+- poprawiono automatycznie 3 bloki stron z błędnie odczytaną cyfrą (np. 268391→258391) i 21 pojedynczych stron.
+
 ### Kody figur — Blazing Hot (`--maszyna blazing`)
 | Kod | Figura | Kod | Figura |
 |---|---|---|---|
