@@ -466,7 +466,9 @@ def search(db_path: str | Path, query: np.ndarray, limit: int = 20, max_mismatch
     q_known = int((q >= 0).sum())
     need = min(min_known, q_known)
     mism = np.where(known.sum(1) >= need, mism, 99)
-    order = np.lexsort((-match, mism))
+    # nieczytelne pole to połowa niezgodności: układ 14/15 z 1 różnicą wygrywa z 13/15 z 2 polami '?'
+    score = mism + 0.5 * unk
+    order = np.lexsort((mism, -match, score))
     hits = []
     for k in order:
         if mism[k] > max_mismatches or len(hits) >= limit:

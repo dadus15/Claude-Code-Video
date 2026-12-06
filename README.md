@@ -92,7 +92,8 @@ py -m hotfun cam-game --maszyna zielona --game 155426 --out gra.png
 Wyszukiwanie działa od razu, bez indeksowania. Kolejne filmy dopisujesz do tej bazy poleceniem `cam-index`.
 
 Jakość (test spójności: ta sama gra widziana kilka razy musi mieć te same figury):
-- rozbieżność figur między dwiema obserwacjami tej samej gry: 0,71% komórek (przed poprawkami 8,7%),
+- rozbieżność figur między dwiema obserwacjami tej samej gry: 0,75% komórek (przed poprawkami 8,7%),
+- test na ślepo na 25 trudnych układach 250–500 tys. (odczyt wzrokowy, bez podglądu odpowiedzi): właściwa gra na 1. miejscu 25/25,
 - najczęstsza pozostała pomyłka to cytryna/pomarańcza w prześwietlonych kadrach; wątpliwe komórki dostają `?`,
 - poprawiono automatycznie 3 bloki stron z błędnie odczytaną cyfrą (np. 268391→258391) i 21 pojedynczych stron.
 
