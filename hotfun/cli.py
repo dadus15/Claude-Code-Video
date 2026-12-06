@@ -422,15 +422,17 @@ def cmd_cam_game(a) -> int:
         print(f"Plik wideo z bazy ({vpath}) nie istnieje na tym komputerze — podaj go: --video \"{vname}\"",
               file=sys.stderr)
     if a.video:
-        from .cam.align import Aligner
+        import sqlite3
+        from .cam.locate import locate_page
         from .cam.profile import Profile
         prof = Profile.load(a.profile)
-        img = read_frame(a.video, (ts + te) / 2)
-        al = Aligner(prof)
-        H, inl = al.align(img)
+        con = sqlite3.connect(str(a.db))
+        pg = con.execute("SELECT t_start, t_end, base FROM pages WHERE id=?", (page,)).fetchone()
+        con.close()
+        p0, p1, base = pg if pg and pg[2] is not None else (ts, te, game - pos + 1)
+        canvas, cost, exact = locate_page(a.video, prof, base, p0, p1)
         out = a.out or f"gra_{game}.png"
-        if H is not None:
-            canvas = al.warp(img, H)
+        if canvas is not None:
             cells = prof.cells[pos - 1]
             x0, y0 = cells.min(0) - prof.cell_size * 0.7
             x1, y1 = cells.max(0) + prof.cell_size * 0.7
@@ -439,8 +441,12 @@ def cmd_cam_game(a) -> int:
                 cv2.putText(canvas, ch, (int(x) - 8, int(y) + 8), 0, 0.8, (0, 0, 0), 5)
                 cv2.putText(canvas, ch, (int(x) - 8, int(y) + 8), 0, 0.8, (0, 255, 255), 2)
             imwrite(out, canvas)
+            if not exact:
+                print("UWAGA: na podglądzie nie udało się jednoznacznie odczytać numerów — sprawdź numer pod układem.",
+                      file=sys.stderr)
         else:
-            imwrite(out, img)
+            imwrite(out, read_frame(a.video, (ts + te) / 2))
+            print("UWAGA: nie udało się dopasować ekranu — zapisano surową klatkę.", file=sys.stderr)
         print(f"Zapisano podgląd: {out}")
     return 0
 

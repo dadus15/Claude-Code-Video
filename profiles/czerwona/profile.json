@@ -670,5 +670,16 @@
   }
  ],
  "number_band": 20,
- "min_symbol_conf": 0.9
+ "min_symbol_conf": 0.9,
+ "retry_shift": 4,
+ "no_retry_cells": [
+  [
+   3,
+   0
+  ],
+  [
+   5,
+   4
+  ]
+ ]
 }

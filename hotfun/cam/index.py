@@ -40,7 +40,36 @@ def analyze_page(prof: Profile, sym: SymbolModel, dig: DigitModel, page) -> Page
     rows = np.repeat(np.arange(9) // 3, 15)            # rząd układów każdej komórki
     cls, conf = sym.classify(crops.reshape(-1, *crops.shape[2:]), rows)
     cls, conf = cls.reshape(9, 15), conf.reshape(9, 15)
-    cls = np.where(valid & (conf >= float(prof.raw.get("min_symbol_conf", MIN_CONF))), cls, UNKNOWN)
+    th = float(prof.raw.get("min_symbol_conf", MIN_CONF))
+    retry = int(prof.raw.get("retry_shift", 0))
+    if retry:
+        # niepewna figura: ponowna próba w lekko przesuniętych wycinkach (dopasowanie ekranu bywa
+        # niedokładne o kilka px przy krawędziach kadru, a wtedy wycinek ucina figurę)
+        no_retry = {tuple(x) for x in prof.raw.get("no_retry_cells", [])}   # np. pod strzałkami < >
+        cand = [(i, j) for i in range(9) for j in range(15)
+                if valid[i, j] and conf[i, j] < th and cls[i, j] >= 0 and (i, j % 5) not in no_retry]
+        if cand:
+            s = prof.cell_size // 2
+            offs = [(dx, dy) for dy in (-retry, 0, retry) for dx in (-retry, 0, retry) if dx or dy]
+            H, W = page.image.shape[:2]
+            batch, where = [], []
+            for i, j in cand:
+                x, y = prof.cells[i, j]
+                for dx, dy in offs:
+                    x0, y0 = int(round(x + dx)) - s, int(round(y + dy)) - s
+                    if 0 <= x0 and 0 <= y0 and x0 + 2 * s <= W and y0 + 2 * s <= H:
+                        batch.append(page.image[y0:y0 + 2 * s, x0:x0 + 2 * s]); where.append((i, j))
+            if batch:
+                c2, f2 = sym.classify(np.stack(batch), np.array([i // 3 for i, _ in where]))
+                votes: dict = {}
+                for (i, j), cc, ff in zip(where, c2, f2):
+                    if cc == cls[i, j] and ff >= th:
+                        votes[(i, j)] = votes.get((i, j), 0) + 1
+                # przyjmij tylko, gdy >= 5 z 8 przesunięć pewnie potwierdza PIERWOTNE wskazanie modelu
+                for (i, j), n in votes.items():
+                    if n >= 5:
+                        conf[i, j] = th
+    cls = np.where(valid & (conf >= th), cls, UNKNOWN)
     costs = {}
     vmask = cv2.merge([page.valid] * 3)
     for i, (c, m) in enumerate(zip(prof.number_crops(page.image), prof.number_crops(vmask))):
