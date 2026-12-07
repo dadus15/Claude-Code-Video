@@ -12,6 +12,7 @@ from collections import defaultdict
 import numpy as np
 
 MAX_STEP = 27            # |różnica| numerów w obrębie jednego ciągu
+GAP_STEP = 90            # do ~10 brakujących stron na styku bloków
 
 
 def _runs(bases: list) -> list[list[int]]:
@@ -107,6 +108,10 @@ def repair(bases: list, classes: list, min_conflicts: int = 20, max_rounds: int 
                     mine = first if nb < r else last
                     for step in (-9, 9, -18, 18):
                         cand.add(edge + step - mine)
+                    for p10 in (1, 10, 100, 1000, 10000, 100000):   # pomyłka jednej cyfry
+                        for m in range(1, 10):
+                            for sg in (-1, 1):
+                                cand.add(sg * m * p10)
             best = None
             for sh in sorted(cand):
                 if sh == 0 or min(bases[k] + sh for k in run) < 1:
@@ -116,10 +121,21 @@ def repair(bases: list, classes: list, min_conflicts: int = 20, max_rounds: int 
                 both = 0 < r < len(runs) - 1 and \
                     abs(bases[runs[r - 1][-1]] - (first + sh)) <= MAX_STEP and \
                     abs(bases[runs[r + 1][0]] - (last + sh)) <= MAX_STEP
-                if (ok >= 5 and bad <= 0.1 * (ok + bad)) or (both and bad == 0):
+                a, b = str(first), str(first + sh)
+                ndig = sum(x != y for x, y in zip(a.zfill(len(b)), b.zfill(len(a)))) + abs(len(a) - len(b))
+                # blok mieści się DOKŁADNIE między sąsiadami (na brzegach mogło przepaść kilka stron),
+                # a przesunięcie to pomyłka jednej cyfry i żadna figura się nie kłóci
+                fits = False
+                if 0 < r < len(runs) - 1 and bad == 0 and ndig == 1 and len(run) >= 3:
+                    pe, ne = bases[runs[r - 1][-1]], bases[runs[r + 1][0]]
+                    lo_b, hi_b = sorted((first + sh, last + sh))
+                    near = min(abs(pe - (first + sh)), abs(ne - (last + sh))) <= GAP_STEP
+                    inside = min(pe, ne) < lo_b and hi_b < max(pe, ne)
+                    same_dir = (last - first) * (ne - pe) >= 0
+                    fits = near and inside and same_dir
+                if (ok >= 5 and bad <= 0.1 * (ok + bad)) or (both and bad == 0) or fits:
                     # przy remisie: przesunięcie odpowiadające pomyłce jak najmniejszej liczby cyfr
-                    a, b = str(first), str(first + sh)
-                    ndig = sum(x != y for x, y in zip(a.zfill(len(b)), b.zfill(len(a)))) + abs(len(a) - len(b))
+                    both = both or fits
                     key = (ok, both, -ndig)
                     if best is None or key > best[4]:
                         best = (sh, ok, bad, both, key)

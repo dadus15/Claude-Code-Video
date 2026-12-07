@@ -448,3 +448,19 @@ def test_reels_learn_and_correct():
     assert rc.page_bad_fraction(page) == 0.0
     garbage = np.stack([parse_query("".join(rng.choice(list("WCPSAZD123J"), 15))) for _ in range(9)])
     assert rc.page_bad_fraction(garbage) > 0.5
+
+
+def test_repair_shifts_misread_block_into_gap():
+    from hotfun.cam.repair import repair
+    rng = np.random.default_rng(9)
+    lay = {}
+    def page(base):
+        return np.stack([lay.setdefault(base + i, rng.integers(0, 11, 15)) for i in range(9)])
+    true = list(range(270000, 266000, -9)) + list(range(259000, 258400, -9)) \
+        + list(range(258337, 256900, -9)) + list(range(256855, 255000, -9))
+    read = [b + 10000 if 256900 <= b <= 258337 else b for b in true]      # blok z pomyloną cyfrą
+    # na styku bloków brakuje kilku stron (jak w prawdziwym nagraniu)
+    classes = [page(b) for b in true]
+    fixed, notes = repair(read, classes)
+    assert any("przesunięty o -10000" in n for n in notes), notes
+    assert fixed == true
