@@ -20,7 +20,8 @@ from .pages import PageExtractor
 from .profile import Profile
 from .symbols import CODES, UNKNOWN, SymbolModel, cell_features, codes_to_text
 
-MIN_CONF = 0.08   # poniżej tej pewności figura jest traktowana jako nieczytelna
+MIN_CONF = 0.08
+BAD_PAGE_FRACTION = 0.3   # strona z >= 30% kolumn niezgodnych z bębnami jest pomijana   # poniżej tej pewności figura jest traktowana jako nieczytelna
 
 
 @dataclass
@@ -367,9 +368,18 @@ def _finalize(path: str, info, prof: Profile, results: list, db_path, t0: float,
         report({"type": "phase", "text": f"{Path(path).name}: naprawa numeracji — {n}"})
     seq = [(k, c) if k is not None else (None, c) for k, (_, c) in zip(kept, seq)]
 
+    # budowa bębnów: strona, na której wiele kolumn jest niemożliwych, to zły kadr/odczyt -> jej figur nie używamy
+    reel = None
+    if prof.raw.get("reel_triplets"):
+        from .reels import ReelChecker
+        reel = ReelChecker(prof.raw["reel_triplets"], alphabet)
+    n_bad_pages = 0
     games: dict[int, dict] = {}
     for pid, (p, (base, cost)) in enumerate(zip(pages, seq), 1):
         if base is None:
+            continue
+        if reel is not None and reel.page_bad_fraction(p.classes) >= BAD_PAGE_FRACTION:
+            n_bad_pages += 1
             continue
         for i in range(9):
             g = games.setdefault(base + i, {"obs": [], "first": None, "cost": 9.0})
@@ -405,6 +415,7 @@ def _finalize(path: str, info, prof: Profile, results: list, db_path, t0: float,
             "SELECT game, codes, conf, n_obs, digit_cost, video_id, page, position, t_start, t_end, frame "
             "FROM games WHERE game BETWEEN ? AND ?", (min(games), max(games)))}
     rows = []
+    n_fixed = 0
     for gnum, g in sorted(games.items()):
         obs = list(g["obs"])
         pid, pos, ts, te = g["first"]
@@ -418,9 +429,15 @@ def _finalize(path: str, info, prof: Profile, results: list, db_path, t0: float,
             if prev[3] <= g["cost"]:
                 loc = (prev[4], prev[5], prev[6], prev[7], prev[8], prev[9], prev[3])
         cls, conf = merge_observations(obs, len(alphabet))
+        if reel is not None:
+            cls, conf, nfix = reel.correct(cls, conf)
+            n_fixed += nfix
         rows.append((gnum, codes_to_text(cls, alphabet), ",".join(f"{c:.2f}" for c in conf), loc[0], loc[1], loc[2],
                      loc[3], loc[4], loc[5], n_obs, loc[6]))
     db.executemany("INSERT OR REPLACE INTO games VALUES(?,?,?,?,?,?,?,?,?,?,?)", rows)
+    if reel is not None:
+        report({"type": "phase", "text": f"{Path(path).name}: budowa bębnów — pominięte złe strony {n_bad_pages}, "
+                                         f"poprawione/uzupełnione pola figur {n_fixed}"})
     import json as _json
     db.execute("INSERT OR REPLACE INTO meta VALUES('codes', ?)", (_json.dumps(alphabet),))
     db.commit()

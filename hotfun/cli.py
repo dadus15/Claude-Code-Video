@@ -342,6 +342,23 @@ def cmd_cam_index(a) -> int:
     return 0
 
 
+def cmd_cam_fix(a) -> int:
+    from .cam.index import check_machine
+    from .cam.profile import Profile
+    from .cam.reels import fix_database
+    machine, profile, db = machine_paths(a, None)
+    check_machine(db, machine)
+    trip = Profile.load(profile).raw.get("reel_triplets")
+    if not trip:
+        print(f"Profil {profile} nie ma opisu bębnów (reel_triplets).", file=sys.stderr)
+        return 2
+    st = fix_database(db, trip)
+    print(f"Maszyna: {machine}   baza: {db}")
+    print(f"Gier: {st['games']}; poprawionych gier: {st['games_changed']} (pól figur: {st['fields_changed']}).")
+    print(f"Pól nieczytelnych '?': przed {st['unknown_before']}, po {st['unknown_after']}.")
+    return 0
+
+
 def cmd_cam_gaps(a) -> int:
     from .cam.gaps import fill_gaps
     from .cam.index import check_machine
@@ -640,6 +657,12 @@ def build_parser() -> argparse.ArgumentParser:
     cl.add_argument("--db", help="baza gier maszyny (domyślnie gry_<maszyna>.db)")
     cl.add_argument("--workers", type=int, help="liczba procesów")
     cl.set_defaults(func=cmd_cam_gaps)
+
+    cp = sub.add_parser("cam-popraw", help="[telefon] popraw figury w bazie według budowy bębnów (cytryna/pomarańcza itd.)")
+    cp.add_argument("--maszyna", help="zielona / czerwona / blazing")
+    cp.add_argument("--profile", help="folder profilu (zamiast --maszyna)")
+    cp.add_argument("--db", help="baza gier maszyny (domyślnie gry_<maszyna>.db)")
+    cp.set_defaults(func=cmd_cam_fix)
 
     cs = sub.add_parser("cam-search", help="[telefon] znajdź układ wpisany kodami figur")
     cs.add_argument("--maszyna", help="zielona / czerwona (domyślnie pytanie)")

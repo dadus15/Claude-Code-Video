@@ -21,7 +21,7 @@ import numpy as np
 
 from ..video import probe
 from .digits import _evidence_candidates, emission
-from .index import _worker_state, analyze_page, db_codes, default_workers, merge_observations
+from .index import BAD_PAGE_FRACTION, _worker_state, analyze_page, db_codes, default_workers, merge_observations
 from .symbols import codes_to_text
 
 MAX_WINDOW_S = 60.0     # dłuższy fragment między sąsiadami luki = autor nagrania przewinął gdzie indziej
@@ -75,9 +75,15 @@ def _scan(video: str, profile_dir: str, t0: float, t1: float, runs: list[tuple],
     n_len = max(prof.number_lengths)
     alphabet = sym.codes
     lut = {c: k for k, c in enumerate(alphabet)}
+    reel = None
+    if prof.raw.get("reel_triplets"):
+        from .reels import ReelChecker
+        reel = ReelChecker(prof.raw["reel_triplets"], alphabet)
     out = []
     for page in pe.iter_pages(video, t0, t1 - t0):
         r = analyze_page(prof, sym, dig, page)
+        if reel is not None and reel.page_bad_fraction(r.classes) >= BAD_PAGE_FRACTION:
+            continue                          # zły kadr: kolumny niezgodne z bębnami
         if len(r.digit_costs) < 3:          # za mało czytelnych numerów, by pewnie ustalić stronę
             continue
         ev = _evidence_candidates(r.digit_costs, n_len, 8)
@@ -149,9 +155,17 @@ def fill_gaps(db_path: str | Path, videos: list[str], profile_dir: str, workers:
                        f"odnalezionych gier {len(found)}, {el / 60:.1f} min")
     db = sqlite3.connect(str(db_path))
     vids = {name: i for i, name in db.execute("SELECT id, name FROM videos")}
+    from .profile import Profile
+    trip = Profile.load(profile_dir).raw.get("reel_triplets")
+    reel = None
+    if trip:
+        from .reels import ReelChecker
+        reel = ReelChecker(trip, alphabet)
     rows = []
     for g, d in sorted(found.items()):
         cls, conf = merge_observations(d["obs"], len(alphabet))
+        if reel is not None:
+            cls, conf, _ = reel.correct(cls, conf)
         ps, pe_, pos = d["loc"]
         rows.append((g, codes_to_text(cls, alphabet), ",".join(f"{c:.2f}" for c in conf),
                      vids.get(Path(d["video"]).name), None, pos, ps, pe_, int(round(ps * d["fps"])),

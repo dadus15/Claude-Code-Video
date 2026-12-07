@@ -397,3 +397,54 @@ def test_find_gaps_and_windows(tmp_path):
     assert find_gaps(db, "b.mp4") == []
     w = _merge_windows([(1, 9, 0.0, 5.0), (19, 27, 6.0, 9.0), (40, 48, 30.0, 31.0)])
     assert len(w) == 2 and w[0][2] == [(1, 9), (19, 27)]
+
+
+# ---------- budowa bębnów ----------
+def _strips(rng, n=30):
+    return ["".join(rng.choice(list("WCPSAZD123J"), n)) for _ in range(5)]
+
+
+def _layout(strips, stops):
+    rows = []
+    for k in range(3):
+        rows.append("".join(s[(p + k) % len(s)] for s, p in zip(strips, stops)))
+    return "".join(rows)
+
+
+def test_reels_learn_and_correct():
+    from hotfun.cam.reels import ReelChecker, learn_triplets
+    rng = np.random.default_rng(4)
+    strips = _strips(rng)
+    lays = [_layout(strips, rng.integers(0, 30, 5)) for _ in range(30000)]
+    noisy = []
+    for lay in lays:                       # 1% pól błędnych
+        lay = list(lay)
+        for i in np.where(rng.random(15) < 0.01)[0]:
+            lay[i] = rng.choice(list("WCPSAZD123J"))
+        noisy.append("".join(lay))
+    trip = learn_triplets(noisy)
+    true = [sorted({s[(p) % 30] + s[(p + 1) % 30] + s[(p + 2) % 30] for p in range(30)}) for s in strips]
+    assert trip == true
+    rc = ReelChecker(trip, CODES)
+    good = _layout(strips, [3, 7, 11, 0, 25])
+    cls = parse_query(good)
+    bad = cls.copy(); conf = np.ones(15, np.float32)
+    k = 5 + 2                              # środek 3. bębna
+    alt = [c for c in range(11) if c != bad[k]]
+    # zamień na figurę, która daje niemożliwą trójkę
+    for c in alt:
+        bad[k] = c
+        if not rc.column_ok(2, bad[[2, 7, 12]]):
+            break
+    conf[k] = 0.5
+    fixed, _, n = rc.correct(bad, conf)
+    assert n >= 1
+    assert fixed[k] == cls[k] or fixed[k] == UNKNOWN          # poprawka albo uczciwe '?'
+    assert all(fixed[i] == cls[i] for i in range(15) if i != k)
+    unk = cls.copy(); unk[[0, 5]] = UNKNOWN                   # dwa pola '?' w 1. kolumnie
+    filled, _, _ = rc.correct(unk, np.ones(15, np.float32))
+    assert all(filled[i] in (cls[i], UNKNOWN) for i in range(15))
+    page = np.stack([parse_query(_layout(strips, rng.integers(0, 30, 5))) for _ in range(9)])
+    assert rc.page_bad_fraction(page) == 0.0
+    garbage = np.stack([parse_query("".join(rng.choice(list("WCPSAZD123J"), 15))) for _ in range(9)])
+    assert rc.page_bad_fraction(garbage) > 0.5
