@@ -67,7 +67,9 @@ def _scan(video: str, profile_dir: str, t0: float, t1: float, runs: list[tuple],
     prof, sym, dig, al = _worker_state(profile_dir)
     from .pages import PageExtractor
     fps = probe(video).fps
-    p2 = dataclasses.replace(prof, sample_fps=float(fps), min_page_samples=1)
+    # każda klatka, strona już z 1 klatki, ekran może być nieco mniejszy (numery i tak są weryfikowane)
+    raw = dict(prof.raw, min_screen_scale=float(prof.raw.get("gap_min_screen_scale", 0.45)))
+    p2 = dataclasses.replace(prof, sample_fps=float(fps), min_page_samples=1, raw=raw)
     pe = PageExtractor(p2, al)
     pe.decoder_threads = 1
     n_len = max(prof.number_lengths)
