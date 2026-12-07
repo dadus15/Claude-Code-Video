@@ -121,7 +121,9 @@ class Aligner:
             sc = self.screen_score(gray, H)
             if sc < self.min_score:          # dopasowanie nie pokazuje ekranu historii: odrzuć
                 continue
-            if sc > best[2]:
+            # ocena ekranu tylko odsiewa błędne dopasowania; spośród poprawnych wygrywa to
+            # z największą liczbą zgodnych punktów (najdokładniejsze)
+            if best[3] is None or inl > best[1]:
                 best = (H, inl, sc, i)
                 if inl >= 2 * self.prof.min_inliers:     # pewne dopasowanie: nie trzeba szukać dalej
                     break
