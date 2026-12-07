@@ -24,7 +24,7 @@ from .digits import _evidence_candidates, emission
 from .index import BAD_PAGE_FRACTION, _worker_state, analyze_page, db_codes, default_workers, merge_observations
 from .symbols import codes_to_text
 
-MAX_WINDOW_S = 60.0     # dłuższy fragment między sąsiadami luki = autor nagrania przewinął gdzie indziej
+MAX_WINDOW_S = 120.0    # dłuższy fragment między sąsiadami luki = autor nagrania przewinął gdzie indziej
 MARGIN_S = 0.6
 
 
