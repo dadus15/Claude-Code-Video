@@ -342,6 +342,20 @@ def cmd_cam_index(a) -> int:
     return 0
 
 
+def cmd_cam_gaps(a) -> int:
+    from .cam.gaps import fill_gaps
+    from .cam.index import check_machine
+    machine, profile, db = machine_paths(a, a.video[0])
+    print(f"Maszyna: {machine}   profil: {profile}   baza: {db}")
+    check_machine(db, machine)
+    print("Dogłębne skanowanie luk: każda klatka fragmentów nagrania, w których brakuje numerów gier.")
+    st = fill_gaps(db, a.video, profile, workers=a.workers)
+    print(f"Odnalezionych i dopisanych gier: {st['filled']} (fragmentów {st['windows']}, {st['seconds'] / 60:.1f} min)."
+          f"  Gier w bazie: {st['db_games_total']}")
+    _print_files(db)
+    return 0
+
+
 def _print_files(db) -> None:
     from .cam.index import list_videos
     import sqlite3
@@ -618,6 +632,14 @@ def build_parser() -> argparse.ArgumentParser:
     ci.add_argument("--segment", type=float, help="długość odcinka [s] (domyślnie dobierana automatycznie)")
     ci.add_argument("--save-pages", help="zapisz wyprostowane obrazy stron do folderu (kontrola)")
     ci.set_defaults(func=cmd_cam_index)
+
+    cl = sub.add_parser("cam-luki", help="[telefon] dogłębnie przeskanuj luki w numeracji (każda klatka) i uzupełnij bazę")
+    cl.add_argument("video", nargs="+", help="pliki wideo już zindeksowane w bazie")
+    cl.add_argument("--maszyna", help="zielona / czerwona / blazing (domyślnie z nazwy pliku albo pytanie)")
+    cl.add_argument("--profile", help="folder profilu (zamiast --maszyna)")
+    cl.add_argument("--db", help="baza gier maszyny (domyślnie gry_<maszyna>.db)")
+    cl.add_argument("--workers", type=int, help="liczba procesów")
+    cl.set_defaults(func=cmd_cam_gaps)
 
     cs = sub.add_parser("cam-search", help="[telefon] znajdź układ wpisany kodami figur")
     cs.add_argument("--maszyna", help="zielona / czerwona (domyślnie pytanie)")

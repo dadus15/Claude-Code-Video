@@ -376,3 +376,24 @@ def test_robak_column_rule():
     crops = np.stack([crop] * 5)
     cls, _ = m.classify(crops, None, np.arange(5), {"R": [2]})
     assert all(c != CODES.index("R") for k, c in enumerate(cls) if k != 2)
+
+
+# ---------- dogłębne skanowanie luk ----------
+def test_find_gaps_and_windows(tmp_path):
+    from hotfun.cam.gaps import _merge_windows, find_gaps
+    db = tmp_path / "g.db"
+    con = sqlite3.connect(db); con.executescript(SCHEMA)
+    con.execute("INSERT INTO videos(id, path, name, game_min, game_max) VALUES(1, '/x/a.mp4', 'a.mp4', 100, 199)")
+    con.execute("INSERT INTO videos(id, path, name, game_min, game_max) VALUES(2, '/x/b.mp4', 'b.mp4', 200, 299)")
+    games = [g for g in range(100, 200) if not (127 <= g <= 135 or 160 <= g <= 177)]
+    rows = [(g, "W" * 15, "", 1, 1, 1, g / 10, g / 10 + 0.1, g * 3, 1, 0.1) for g in games]
+    rows[-1] = (199, "W" * 15, "", 1, 1, 1, 500.0, 500.1, 1, 1, 0.1)   # sąsiad daleko w czasie: pominięty
+    con.executemany("INSERT INTO games VALUES(?,?,?,?,?,?,?,?,?,?,?)", rows)
+    con.commit(); con.close()
+    gl = find_gaps(db, "a.mp4")
+    assert [(lo, hi) for lo, hi, _, _ in gl] == [(127, 135), (160, 177)]
+    lo, hi, t0, t1 = gl[0]
+    assert t0 < 12.6 and t1 > 13.6
+    assert find_gaps(db, "b.mp4") == []
+    w = _merge_windows([(1, 9, 0.0, 5.0), (19, 27, 6.0, 9.0), (40, 48, 30.0, 31.0)])
+    assert len(w) == 2 and w[0][2] == [(1, 9), (19, 27)]
