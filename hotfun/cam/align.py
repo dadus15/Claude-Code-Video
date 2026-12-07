@@ -75,6 +75,37 @@ class Aligner:
             self.refs.append((np.float32([k.pt for k in kr]).reshape(-1, 2) / self.s, dr, H_ref))
         self.kr, self.dr = self.refs[0][0], self.refs[0][1]   # zgodność wstecz (główny wzorzec)
         self.cur = 0            # wzorzec, który zadziałał ostatnio
+        # weryfikacja treści: uśredniony obraz ekranu historii (ramki układów, pola numerów)
+        self.vs = 0.5
+        self.min_score = float(prof.raw.get("min_screen_score", 0.0))
+        self.tmpl = None
+        tp = prof.model_path("canvas_template.png")
+        if self.min_score > 0 and tp.exists():
+            t = cv2.cvtColor(cv2.imread(str(tp)), cv2.COLOR_BGR2GRAY).astype(np.float32)
+            t = cv2.resize(t, None, fx=self.vs, fy=self.vs, interpolation=cv2.INTER_AREA)
+            self.tmpl = self._edges(t)
+            self.tmask = cv2.resize(static_mask(prof), (t.shape[1], t.shape[0]), interpolation=cv2.INTER_NEAREST) > 0
+
+    @staticmethod
+    def _edges(g: np.ndarray) -> np.ndarray:
+        g = cv2.GaussianBlur(g, (0, 0), 1.0)
+        return np.dstack([cv2.Sobel(g, cv2.CV_32F, 1, 0), cv2.Sobel(g, cv2.CV_32F, 0, 1)])
+
+    def screen_score(self, gray: np.ndarray, H: np.ndarray) -> float:
+        """Zgodność krawędzi (ramki, pola numerów) dopasowanego obrazu ze wzorcem ekranu: ~0,5-0,8 dla
+        poprawnego dopasowania, blisko 0 dla błędnego. 1.0, gdy weryfikacja wyłączona."""
+        if self.tmpl is None:
+            return 1.0
+        S = np.diag([self.vs, self.vs, 1.0])
+        h, w = self.tmpl.shape[:2]
+        g = cv2.warpPerspective(gray, S @ H, (w, h), flags=cv2.INTER_LINEAR).astype(np.float32)
+        v = cv2.warpPerspective(np.full(gray.shape, 255, np.uint8), S @ H, (w, h), flags=cv2.INTER_NEAREST) > 0
+        m = self.tmask & v
+        if m.sum() < 0.3 * self.tmask.sum():
+            return 0.0
+        a = self._edges(g)[m].ravel(); b = self.tmpl[m].ravel()
+        a = a - a.mean(); b = b - b.mean()
+        return float((a * b).sum() / (np.sqrt((a * a).sum() * (b * b).sum()) + 1e-9))
 
     def align(self, frame: np.ndarray, guess: np.ndarray | None = None,
               gray: np.ndarray | None = None) -> tuple[np.ndarray | None, int]:
@@ -82,16 +113,21 @@ class Aligner:
         if gray is None:
             gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         order = [self.cur] + [i for i in range(len(self.refs)) if i != self.cur]
-        best = (None, 0)
+        best = (None, 0, -1.0, None)
         for i in order:
             H, inl = self._align_one(gray, guess, i)
-            if H is not None and inl > best[1]:
-                best = (H, inl)
+            if H is None:
+                continue
+            sc = self.screen_score(gray, H)
+            if sc < self.min_score:          # dopasowanie nie pokazuje ekranu historii: odrzuć
+                continue
+            if sc > best[2]:
+                best = (H, inl, sc, i)
                 if inl >= 2 * self.prof.min_inliers:     # pewne dopasowanie: nie trzeba szukać dalej
-                    self.cur = i
                     break
-                self.cur = i
-        return best
+        if best[3] is not None:
+            self.cur = best[3]
+        return best[0], best[1]
 
     def _align_one(self, gray: np.ndarray, guess: np.ndarray | None, ref_i: int) -> tuple[np.ndarray | None, int]:
         """Dopasowanie do jednego wzorca. `guess` (przybliżona homografia, np. ze śledzenia):
@@ -256,6 +292,9 @@ class Tracker:
         Hn = self._to_full(self.H_a @ np.linalg.inv(M)) if abs(np.linalg.det(M)) > 1e-9 else None
         if not plausible(Hn, self.al.prof, gray.shape):
             return self.H if self.anchor(frame, gray) else None
+        self._checks = getattr(self, "_checks", 0) + 1
+        if self.al.min_score > 0 and self._checks % 8 == 0 and self.al.screen_score(gray, Hn) < self.al.min_score:
+            return self.H if self.anchor(frame, gray) else None      # śledzenie zjechało z ekranu historii
         keep = inl.ravel().astype(bool)
         self.pts_a, self.pts = a[keep], b[keep]
         self.H = Hn
