@@ -34,6 +34,8 @@ py -m hotfun cam-search --maszyna czerwona --uklad "S2PZZ 2PR13 A3WPP"
 - Baza pamięta swoją maszynę: filmu z maszyny czerwonej nie da się przez pomyłkę dopisać do bazy zielonej.
 - Ta sama gra widziana w kilku plikach tej samej maszyny jest scalana, czyli figury łączone głosowaniem.
 - Numery gier mogą mieć od 1 do 6 cyfr.
+- **Robak tylko na 3. bębnie** (maszyna czerwona, weryfikacja ręczna: na 50 159 robaków w bazie 63 poza 3. kolumną,
+  wszystkie błędne): poza 3. kolumną program nie może rozpoznać robaka (`symbol_columns` w profilu).
 - **Kilka plików naraz = jedna wspólna pula procesów.** `cam-index a.mp4 b.mp4 c.mp4` dzieli wszystkie
   pliki na odcinki liczone razem, więc procesor jest w pełni zajęty także na granicach plików.
   Gotowy plik jest od razu zapisywany do bazy, a pula liczy dalej.
@@ -81,6 +83,16 @@ Identycznych (0 niezgodnych figur): 1.  Wyników w rankingu: 1 (do 3 niezgodnych
   nr gry zgodne niezgodne nieczyt.  czas w wideo   klatka  układ (rozpoznany)  plik
   155426   15/15         0        0  00:05:01.867    18094  S2PZZ 2PR13 A3WPP  150-200 zielona.mp4
 ```
+**Wyszukiwanie ciągu kolejnych układów** (`cam-ciag`) jest najpewniejsze przy słabych kadrach: nawet gdy jeden układ
+jest nieczytelny, ciąg 2–6 kolejnych układów jest jednoznaczny. Układy podajesz w kolejności, a każdy następny ma
+numer o 1 wyższy:
+```
+py -m hotfun cam-ciag --maszyna czerwona --uklad "2WWW3 A1CZP ZC3JC" --uklad "3CCZS C2ZJC ASWWJ" --uklad "2SADZ AACAP ZZSWW"
+```
+Można też podać plik tekstowy z jednym układem w linii (`--plik ciag.txt`), a numery malejące wybrać opcją
+`--kierunek malejaco` lub `oba`. Wyszukiwanie pojedynczego układu (`cam-search`) i ciągu pokazuje **wszystkie**
+pasujące wyniki (opcja `--limit N` je ogranicza).
+
 Podgląd znalezionej gry, czyli zapis klatki z zaznaczonym układem i rozpoznanymi kodami:
 ```
 py -m hotfun cam-game --maszyna zielona --game 155426 --out gra.png

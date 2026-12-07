@@ -113,8 +113,11 @@ class SymbolModel:
         return cls(z["centroids"], z["labels"], json.loads(str(z["codes"])), rw, net)
 
     # --- jedna funkcja dla wszystkich rodzajów modeli: wycinki komórek -> (klasa, pewność) ---
-    def classify(self, crops: np.ndarray, rows: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
-        """crops (N,S,S,3). Sieć: pewność = prawdopodobieństwo klasy (0..1); centroidy: margines."""
+    def classify(self, crops: np.ndarray, rows: np.ndarray | None = None, cols: np.ndarray | None = None,
+                 col_rules: dict | None = None) -> tuple[np.ndarray, np.ndarray]:
+        """crops (N,S,S,3). Sieć: pewność = prawdopodobieństwo klasy (0..1); centroidy: margines.
+        `col_rules` {kod: [dozwolone kolumny 0-4]} + `cols` (kolumna każdej komórki): figura poza
+        swoimi kolumnami jest niemożliwa (np. robak tylko na 3. bębnie)."""
         f = cell_features(crops)
         if self.net is None:
             return self.predict(self.with_rows(f, rows if rows is not None else np.zeros(len(f), int)))
@@ -125,6 +128,13 @@ class SymbolModel:
         o -= o.max(1, keepdims=True)
         pr = np.exp(o)
         pr /= pr.sum(1, keepdims=True)
+        if col_rules and cols is not None:
+            classes = list(self.net["classes"])
+            for code, allowed in col_rules.items():
+                if code in self.codes and self.codes.index(code) in classes:
+                    ci = classes.index(self.codes.index(code))
+                    pr[~np.isin(cols, allowed), ci] = 0.0
+            pr /= pr.sum(1, keepdims=True)
         k = pr.argmax(1)
         cls = self.net["classes"][k].astype(np.int32)
         conf = pr[np.arange(len(k)), k].astype(np.float32)

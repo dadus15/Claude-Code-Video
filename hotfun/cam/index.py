@@ -38,7 +38,9 @@ def analyze_page(prof: Profile, sym: SymbolModel, dig: DigitModel, page) -> Page
     crops = prof.cell_crops(page.image)
     valid = prof.cell_valid(page.valid)
     rows = np.repeat(np.arange(9) // 3, 15)            # rząd układów każdej komórki
-    cls, conf = sym.classify(crops.reshape(-1, *crops.shape[2:]), rows)
+    cols = np.tile(np.arange(15) % 5, 9)               # kolumna (bęben) każdej komórki
+    rules = prof.raw.get("symbol_columns")              # np. {"R": [2]}: robak tylko na 3. bębnie
+    cls, conf = sym.classify(crops.reshape(-1, *crops.shape[2:]), rows, cols, rules)
     cls, conf = cls.reshape(9, 15), conf.reshape(9, 15)
     th = float(prof.raw.get("min_symbol_conf", MIN_CONF))
     retry = int(prof.raw.get("retry_shift", 0))
@@ -60,7 +62,8 @@ def analyze_page(prof: Profile, sym: SymbolModel, dig: DigitModel, page) -> Page
                     if 0 <= x0 and 0 <= y0 and x0 + 2 * s <= W and y0 + 2 * s <= H:
                         batch.append(page.image[y0:y0 + 2 * s, x0:x0 + 2 * s]); where.append((i, j))
             if batch:
-                c2, f2 = sym.classify(np.stack(batch), np.array([i // 3 for i, _ in where]))
+                c2, f2 = sym.classify(np.stack(batch), np.array([i // 3 for i, _ in where]),
+                                      np.array([j % 5 for _, j in where]), rules)
                 votes: dict = {}
                 for (i, j), cc, ff in zip(where, c2, f2):
                     if cc == cls[i, j] and ff >= th:
@@ -471,7 +474,7 @@ def search(db_path: str | Path, query: np.ndarray, limit: int = 20, max_mismatch
     order = np.lexsort((mism, -match, score))
     hits = []
     for k in order:
-        if mism[k] > max_mismatches or len(hits) >= limit:
+        if mism[k] > max_mismatches or (limit and len(hits) >= limit):
             break
         r = rows[k]
         hits.append(GameHit(r[0], r[1], r[7] or "", int(match[k]), int(mism[k]), int(unk[k]), r[2], r[3], r[4],
@@ -556,3 +559,70 @@ def merge_databases(target: str | Path, source: str | Path) -> dict:
     db.close()
     src.close()
     return {"added": added, "merged": merged, "total": total}
+
+
+@dataclass
+class SequenceHit:
+    first_game: int          # numer gry dla PIERWSZEGO układu ciągu
+    direction: int           # +1: kolejne układy mają numery rosnące, -1: malejące
+    matches: int
+    mismatches: int
+    unknown: int
+    missing: int             # ile gier ciągu nie ma w bazie
+    per_layout: list         # [(numer gry, kody w bazie, zgodne, niezgodne, nieczytelne)]
+    video: str
+    t_start: float
+
+
+def search_sequence(db_path: str | Path, queries: list[np.ndarray], max_mismatches: int | None = None,
+                    directions=(1,), limit: int = 0, min_known: int = 10) -> list[SequenceHit]:
+    """Szuka CIĄGU kolejnych układów: układ k ma numer gry = pierwszy + k*kierunek.
+    Nawet gdy pojedynczy układ jest słabo czytelny, ciąg kilku układów jest jednoznaczny."""
+    db = sqlite3.connect(str(db_path))
+    rows = db.execute("SELECT g.game, g.codes, g.t_start, v.name FROM games g LEFT JOIN videos v ON v.id = g.video_id").fetchall()
+    db.close()
+    if not rows:
+        return []
+    lut = {c: k for k, c in enumerate(db_codes(db_path))}
+    games = np.array([r[0] for r in rows], np.int64)
+    arr = np.array([[lut.get(ch, UNKNOWN) for ch in r[1]] for r in rows], np.int32)
+    lo, hi = int(games.min()), int(games.max())
+    table = np.full((hi - lo + 1, 15), -2, np.int32)          # -2 = brak gry w bazie
+    table[games - lo] = arr
+    row_of = np.full(hi - lo + 1, -1, np.int64)
+    row_of[games - lo] = np.arange(len(rows))
+    n = len(queries)
+    if max_mismatches is None:
+        max_mismatches = 2 * n
+    out = []
+    for d in directions:
+        starts = np.arange(lo, hi + 1, dtype=np.int64)
+        tot_m = np.zeros(len(starts), np.int64); tot_x = np.zeros(len(starts), np.int64)
+        tot_u = np.zeros(len(starts), np.int64); miss = np.zeros(len(starts), np.int64)
+        for k, q in enumerate(queries):
+            idx = starts + d * k - lo
+            ok = (idx >= 0) & (idx < len(table))
+            t = np.full((len(starts), 15), -2, np.int32)
+            t[ok] = table[idx[ok]]
+            absent = t[:, 0] == -2
+            known = (t >= 0) & (q[None, :] >= 0)
+            m = ((t == q[None, :]) & known).sum(1); x = ((t != q[None, :]) & known).sum(1)
+            u = np.where(absent, 0, 15 - known.sum(1) - (q < 0).sum())
+            tot_m += np.where(absent, 0, m); tot_x += np.where(absent, 0, x); tot_u += u; miss += absent
+        # co najmniej połowa układów ciągu musi być w bazie
+        good = (miss <= n // 2) & (tot_x <= max_mismatches) & (tot_m >= min(min_known, 15) * (n - miss) * 0.6)
+        for i in np.where(good)[0]:
+            g0 = int(starts[i]); per = []
+            for k in range(n):
+                g = g0 + d * k
+                r = row_of[g - lo] if lo <= g <= hi else -1
+                if r < 0:
+                    per.append((g, None, 0, 0, 0)); continue
+                c = arr[r]; q = queries[k]; kn = (c >= 0) & (q >= 0)
+                per.append((g, rows[r][1], int(((c == q) & kn).sum()), int(((c != q) & kn).sum()), int(15 - kn.sum() - (q < 0).sum())))
+            first = next((p for p in per if p[1] is not None), None)
+            r0 = row_of[first[0] - lo]
+            out.append(SequenceHit(g0, d, int(tot_m[i]), int(tot_x[i]), int(tot_u[i]), int(miss[i]), per,
+                                   rows[r0][3] or "", float(rows[r0][2])))
+    out.sort(key=lambda h: (h.mismatches + 0.5 * h.unknown + 7.5 * h.missing, -h.matches))
+    return out[:limit] if limit else out

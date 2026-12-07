@@ -345,3 +345,34 @@ def test_repair_pages_fixes_single_shifted_page():
     read = list(truth); read[30] += 9; read[90] -= 18                                       # dwie strony przesunięte
     fixed, notes = repair_pages(read, classes)
     assert fixed == truth, notes
+
+
+# ---------- ciąg kolejnych układów ----------
+def test_search_sequence_finds_consecutive_games(tmp_path):
+    from hotfun.cam.index import search_sequence
+    rng = np.random.default_rng(12)
+    db = tmp_path / "g.db"
+    con = sqlite3.connect(db); con.executescript(SCHEMA)
+    con.execute("INSERT INTO videos(id, path, name) VALUES(1, '/x/a.mp4', 'a.mp4')")
+    lay = {g: "".join(rng.choice(list("WCPSAZD123J"), 15)) for g in range(1000, 1400)}
+    lay[1201] = lay[1300]                        # prawie identyczny pojedynczy układ w innym miejscu
+    con.executemany("INSERT INTO games VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                    [(g, c, "", 1, 1, 1, 1.0, 2.0, 60, 1, 0.1) for g, c in lay.items()])
+    con.commit(); con.close()
+    qs = [parse_query(lay[g]) for g in (1300, 1301, 1302, 1303)]
+    qs[0][3] = (qs[0][3] + 1) % 12               # błąd odczytu w pierwszym układzie
+    qs[2][:3] = UNKNOWN                          # nieczytelne pola
+    hits = search_sequence(db, qs)
+    assert hits[0].first_game == 1300 and hits[0].mismatches == 1
+    back = search_sequence(db, [parse_query(lay[g]) for g in (1303, 1302, 1301)], directions=(-1,))
+    assert back[0].first_game == 1303
+
+
+def test_robak_column_rule():
+    prof = Profile.load(ROOT / "profiles" / "czerwona")
+    assert prof.raw["symbol_columns"] == {"R": [2]}
+    m = SymbolModel.load(prof.model_path("symbols.npz"))
+    crop = prof.cell_crops(cv2.imread(str(DATA / "00300.400.jpg")))[0, 2]   # dowolna komórka
+    crops = np.stack([crop] * 5)
+    cls, _ = m.classify(crops, None, np.arange(5), {"R": [2]})
+    assert all(c != CODES.index("R") for k, c in enumerate(cls) if k != 2)

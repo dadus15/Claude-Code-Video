@@ -405,6 +405,43 @@ def cmd_cam_search(a) -> int:
     return 0 if exact else 1
 
 
+def cmd_cam_sequence(a) -> int:
+    from .cam.index import db_codes, search_sequence
+    from .cam.symbols import codes_to_text, parse_query
+    _, _, a.db = machine_paths(a)
+    if not Path(a.db).exists():
+        print(f"Brak bazy {a.db}. Najpierw zindeksuj film tej maszyny (cam-index).", file=sys.stderr)
+        return 2
+    alphabet = db_codes(a.db)
+    texts = list(a.uklad or [])
+    if a.plik:
+        for line in Path(a.plik).read_text(encoding="utf-8-sig").splitlines():
+            line = line.strip()
+            if line and not line.startswith("#"):
+                texts.append(line)
+    if len(texts) < 2:
+        print("Podaj co najmniej 2 układy (--uklad kilka razy albo --plik z jednym układem w linii).", file=sys.stderr)
+        return 2
+    qs = [parse_query(t, alphabet) for t in texts]
+    dirs = {"rosnaco": (1,), "malejaco": (-1,), "oba": (1, -1)}[a.kierunek]
+    print(f"Szukany ciąg {len(qs)} kolejnych układów (kierunek numeracji: {a.kierunek}):")
+    for i, q in enumerate(qs, 1):
+        t = codes_to_text(q, alphabet)
+        print(f"   {i}. {t[:5]} {t[5:10]} {t[10:]}")
+    hits = search_sequence(a.db, qs, max_mismatches=a.max_niezgodnych, directions=dirs, limit=a.limit)
+    print(f"\nZnalezionych ciągów: {len(hits)}")
+    for r, h in enumerate(hits, 1):
+        total = 15 * len(qs)
+        print(f"\n#{r}  pierwsza gra {h.first_game}  zgodne {h.matches}/{total}, niezgodne {h.mismatches}, nieczytelne {h.unknown}"
+              + (f", brak w bazie {h.missing}" if h.missing else "") + f"  | {h.video} {fmt_time(h.t_start)}")
+        for (g, codes, m, x, u), t in zip(h.per_layout, texts):
+            if codes is None:
+                print(f"     {g}: (brak w bazie)")
+            else:
+                print(f"     {g}: {codes[:5]} {codes[5:10]} {codes[10:]}   zgodne {m}, niezgodne {x}, nieczyt. {u}")
+    return 0 if hits else 1
+
+
 def cmd_cam_game(a) -> int:
     from .cam.index import game_info
     _, a.profile, a.db = machine_paths(a)
@@ -586,12 +623,23 @@ def build_parser() -> argparse.ArgumentParser:
     cs.add_argument("--maszyna", help="zielona / czerwona (domyślnie pytanie)")
     cs.add_argument("--db", help="baza gier (domyślnie gry_<maszyna>.db)")
     cs.add_argument("--uklad", required=True, help="15 kodów, np. 'S2PZZ 2PR13 A3WPP' (patrz: legend)")
-    cs.add_argument("--limit", type=int, default=20)
+    cs.add_argument("--limit", type=int, default=0, help="maks. liczba wyników (domyślnie 0 = wszystkie)")
     cs.add_argument("--max-niezgodnych", type=int, default=3, help="pokaż wyniki z maks. tyloma niezgodnymi figurami")
     cs.add_argument("--min-znanych", type=int, default=10,
                     help="pomijaj gry, w których odczytano mniej figur (domyślnie 10 z 15)")
     cs.add_argument("--csv", help="zapisz wyniki do CSV")
     cs.set_defaults(func=cmd_cam_search)
+
+    cq = sub.add_parser("cam-ciag", help="[telefon] znajdź CIĄG kolejnych układów (pewne przy słabych kadrach)")
+    cq.add_argument("--maszyna", help="zielona / czerwona / blazing (domyślnie pytanie)")
+    cq.add_argument("--db", help="baza gier (domyślnie gry_<maszyna>.db)")
+    cq.add_argument("--uklad", action="append", help="kolejny układ (15 kodów); podaj opcję kilka razy, w kolejności")
+    cq.add_argument("--plik", help="plik tekstowy: jeden układ w linii, w kolejności")
+    cq.add_argument("--kierunek", choices=["rosnaco", "malejaco", "oba"], default="rosnaco",
+                    help="czy kolejne układy mają numery rosnące (domyślnie), malejące, czy sprawdzić oba")
+    cq.add_argument("--max-niezgodnych", type=int, help="łączna liczba niezgodnych figur (domyślnie 2 na układ)")
+    cq.add_argument("--limit", type=int, default=0, help="maks. liczba wyników (domyślnie 0 = wszystkie)")
+    cq.set_defaults(func=cmd_cam_sequence)
 
     cg = sub.add_parser("cam-game", help="[telefon] pokaż grę o danym numerze (+ podgląd klatki)")
     cg.add_argument("--maszyna", help="zielona / czerwona (domyślnie pytanie)")
