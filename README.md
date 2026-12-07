@@ -99,15 +99,28 @@ py -m hotfun cam-game --maszyna zielona --game 155426 --out gra.png
 ```
 
 ### Gotowa baza maszyny czerwonej
-[bazy/gry_czerwona.zip](bazy/gry_czerwona.zip): 362 215 gier z filmów 1-125000, 400-250, 460-400, 465-460 i 500-465
-(pokrycie: 98,0% gier 1–125 tys. i 95,9% gier 250–500 tys.). Rozpakuj `gry_czerwona.db` do folderu programu.
-Wyszukiwanie działa od razu, bez indeksowania. Kolejne filmy dopisujesz do tej bazy poleceniem `cam-index`.
+[bazy/gry_czerwona.zip](bazy/gry_czerwona.zip): **498 342 gry** ze wszystkich 6 filmów (1-125000, 125-250, 400-250,
+460-400, 465-460, 500-465), czyli **99,67%** numerów 1–500 000 (brakuje 1 658 gier w 182 małych lukach po 9–18 gier).
+Rozpakuj `gry_czerwona.db` do folderu programu. Wyszukiwanie działa od razu, bez indeksowania. Gdy filmy leżą w folderze
+programu, `cam-game` sam zapisze podgląd gry.
 
-Jakość (test spójności: ta sama gra widziana kilka razy musi mieć te same figury):
-- rozbieżność figur między dwiema obserwacjami tej samej gry: 0,75% komórek (przed poprawkami 8,7%),
-- test na ślepo na 25 trudnych układach 250–500 tys. (odczyt wzrokowy, bez podglądu odpowiedzi): właściwa gra na 1. miejscu 25/25,
-- najczęstsza pozostała pomyłka to cytryna/pomarańcza w prześwietlonych kadrach; wątpliwe komórki dostają `?`,
-- poprawiono automatycznie 3 bloki stron z błędnie odczytaną cyfrą (np. 268391→258391) i 21 pojedynczych stron.
+Jakość:
+- **budowa bębnów**: każdy bęben ma stałą taśmę ok. 30 figur, więc w kolumnie układu (góra–środek–dół) może wystąpić
+  tylko ok. 30 trójek. Taśmy wyznaczone z danych są identyczne dla maszyny czerwonej i zielonej (zamknięte cykle).
+  Kolumna niezgodna z bębnem jest poprawiana (jedna zmiana najmniej pewnego pola) albo oznaczana `?`; pola `?` są
+  uzupełniane, gdy pasuje tylko jedna trójka; strony z >= 30% złych kolumn są pomijane. Gier z kolumną niemożliwą:
+  przed 20%, po 2%. Gier bez żadnego `?`: 81,6% (wcześniej 56,5%), średnio 0,36 `?` na grę;
+- rozbieżność figur między dwiema obserwacjami tej samej gry: 1,0% komórek (głównie cytryna/pomarańcza),
+- test na ślepo na 25 trudnych układach 250–500 tys.: właściwa gra na 1. miejscu 25/25,
+- naprawa numeracji przesuwa bloki stron z pomyloną cyfrą (np. 268400→258400, 296924→256924), gdy mieszczą się
+  dokładnie między sąsiednimi blokami.
+
+Polecenia jakości (dla własnych baz):
+```
+py -m hotfun cam-luki "400-250 czerwona.mp4" --maszyna czerwona     # luki w numeracji: analiza KAŻDEJ klatki fragmentu
+py -m hotfun cam-popraw --maszyna czerwona                          # poprawa figur według budowy bębnów
+```
+`cam-luki` przyjmuje stronę tylko wtedy, gdy jej własne numery pasują do luki, a gry wspólne z bazą mają zgodne figury.
 
 ### Kody figur — Blazing Hot (`--maszyna blazing`)
 | Kod | Figura | Kod | Figura |

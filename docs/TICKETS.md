@@ -43,6 +43,9 @@ Każdy ticket ma najpierw test (TDD: red, green, refactor). Testy działają na
 - [x] **K19 Czerwona 250–500 tys.**: drugie ujęcie (dodatkowy wzorzec), nowa sieć figur (MLP w numpy)
   na ręcznie oczyszczonych etykietach, strażnik listka (cytryna vs pomarańcza), dekodowanie niezależne od
   kierunku, zakres z nazwy pliku, wspólna pula procesów dla wielu plików, test spójności obserwacji.
+- [x] **K20 Weryfikacja ekranu i luki**: ocena treści dopasowania (zły wzorzec ujęcia), wybór wzorca wg liczby punktów,
+  `cam-luki` (każda klatka w lukach), naprawa bloków z pomyloną cyfrą między sąsiadami, `cam-ciag` (ciąg układów).
+- [x] **K21 Budowa bębnów**: taśmy bębnów z danych, poprawianie/uzupełnianie figur, odrzucanie złych stron, `cam-popraw`.
 - [ ] **K9 Pozostałe filmy**: przesłanie i indeks. Sprawdzić, czy profil pasuje (kadr/rozdzielczość).
 - [ ] **K10 Komórki pod strzałkami `<` `>`**: osobny model dla 2 stale zasłoniętych pozycji.
 - [ ] **K11 Narzędzie do nauki nowego profilu** (inny automat lub kadr) jako polecenie CLI.
