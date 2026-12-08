@@ -403,7 +403,8 @@ def _print_grid(codes: str, ref: str | None = None) -> None:
 
 def cmd_cam_search(a) -> int:
     from .cam.index import db_codes, search
-    _, _, a.db = machine_paths(a)
+    from .cam.reels import explain, invalid_columns
+    _, prof_dir, a.db = machine_paths(a)
     if not Path(a.db).exists():
         print(f"Brak bazy {a.db}. Najpierw zindeksuj film tej maszyny (cam-index).", file=sys.stderr)
         return 2
@@ -413,6 +414,12 @@ def cmd_cam_search(a) -> int:
     qtxt = codes_to_text(q, alphabet)
     print("Szukany układ:")
     _print_grid(qtxt)
+    trip = json.loads((Path(prof_dir) / "profile.json").read_text(encoding="utf-8")).get("reel_triplets") \
+        if (Path(prof_dir) / "profile.json").exists() else None
+    bad_q = invalid_columns(qtxt, trip)
+    if bad_q:
+        print("UWAGA: kolumna bębna " + ", ".join(str(r + 1) for r in bad_q) + " wpisanego układu nie może wystąpić na tym "
+              "automacie (taśma bębna nie ma takiej trójki figur) — sprawdź zapis tej kolumny.")
     hits = search(a.db, q, limit=a.limit, max_mismatches=a.max_niezgodnych, min_known=a.min_znanych)
     exact = [h for h in hits if h.mismatches == 0]
     print(f"\nIdentycznych (0 niezgodnych figur): {len(exact)}.  Wyników w rankingu: {len(hits)}"
@@ -421,8 +428,12 @@ def cmd_cam_search(a) -> int:
         print(f"{'nr gry':>8} {'zgodne':>6} {'niezgodne':>9} {'nieczyt.':>8} {'czas w wideo':>13} {'klatka':>8}  "
               f"{'układ (rozpoznany)':19} plik")
         for h in hits:
+            note = explain(qtxt, h.codes, trip)
             print(f"{h.game:8d} {h.matches:4d}/15 {h.mismatches:9d} {h.unknown:8d} {fmt_time(h.t_start):>13} {h.frame:8d}  "
-                  f"{h.codes[:5]} {h.codes[5:10]} {h.codes[10:]}  {h.video}")
+                  f"{h.codes[:5]} {h.codes[5:10]} {h.codes[10:]}  {h.video}" + (f"   [{note}]" if note else ""))
+        if not exact and not bad_q and trip and all(explain(qtxt, h.codes, trip).startswith("INNA GRA") for h in hits[:3]):
+            print("\nWNIOSEK: tego układu nie ma w bazie. Najbliższe gry różnią się CAŁĄ kolumną, która sama jest poprawną")
+            print("pozycją bębna — to inne gry, nie błąd odczytu figur (błąd odczytu dałby kolumnę niemożliwą na bębnie).")
         print("\n[?] = figura nieczytelna w nagraniu (odblask/strzałka), nie liczy się jako niezgodna.")
         print("Szczegóły gry:  python -m hotfun cam-game --db ... --game NUMER --video PLIK")
     if a.csv:

@@ -143,3 +143,31 @@ def fix_database(db_path, triplets: list[list[str]]) -> dict:
     db.close()
     return {"games": len(rows), "games_changed": games, "fields_changed": fields,
             "unknown_before": q_before, "unknown_after": int(q_after)}
+
+
+def explain(query: str, found: str, triplets: list[list[str]] | None) -> str:
+    """Krótka ocena trafienia: czy różnica to inna gra (inna pozycja bębna), czy możliwy błąd odczytu."""
+    diff_cols = sorted({i % 5 for i, (a, b) in enumerate(zip(query, found)) if a != b and "?" not in (a, b)})
+    if not diff_cols:
+        return "identyczny" if "?" not in found else "zgodny (są pola nieczytelne)"
+    if not triplets:
+        return ""
+    col = lambda s, r: s[r] + s[5 + r] + s[10 + r]
+    bad_found = [r for r in diff_cols if "?" not in col(found, r) and col(found, r) not in triplets[r]]
+    if bad_found:
+        return "możliwy błąd odczytu (bęben " + ", ".join(str(r + 1) for r in bad_found) + ")"
+    if all("?" not in col(found, r) for r in diff_cols):
+        return "INNA GRA: inna pozycja bębna " + ", ".join(str(r + 1) for r in diff_cols)
+    return ""
+
+
+def invalid_columns(query: str, triplets: list[list[str]] | None) -> list[int]:
+    """Bębny (0-4), na których kolumna wpisanego układu jest niemożliwa (pomyłka przy przepisywaniu)."""
+    if not triplets:
+        return []
+    out = []
+    for r in range(5):
+        c = query[r] + query[5 + r] + query[10 + r]
+        if "?" not in c and c not in triplets[r]:
+            out.append(r)
+    return out

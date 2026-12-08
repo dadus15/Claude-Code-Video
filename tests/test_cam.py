@@ -464,3 +464,23 @@ def test_repair_shifts_misread_block_into_gap():
     fixed, notes = repair(read, classes)
     assert any("przesunięty o -10000" in n for n in notes), notes
     assert fixed == true
+
+
+def test_reels_explain_hits():
+    from hotfun.cam.reels import explain, invalid_columns
+    rng = np.random.default_rng(2)
+    strips = _strips(rng)
+    trip = [sorted({s[p % 30] + s[(p + 1) % 30] + s[(p + 2) % 30] for p in range(30)}) for s in strips]
+    a = _layout(strips, [1, 2, 3, 4, 5])
+    b = _layout(strips, [1, 2, 3, 4, 17])                    # inna pozycja 5. bębna
+    assert explain(a, a, trip) == "identyczny"
+    if a != b:
+        assert explain(a, b, trip).startswith("INNA GRA") and "5" in explain(a, b, trip)
+    assert invalid_columns(a, trip) == []
+    bad = list(a)
+    for c in "WCPSAZD123J":                                   # zepsuj środek 3. bębna
+        bad[7] = c
+        if invalid_columns("".join(bad), trip) == [2]:
+            break
+    assert invalid_columns("".join(bad), trip) == [2]
+    assert explain(a, "".join(bad), trip).startswith("możliwy błąd odczytu")

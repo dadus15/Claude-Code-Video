@@ -83,6 +83,13 @@ Identycznych (0 niezgodnych figur): 1.  Wyników w rankingu: 1 (do 3 niezgodnych
   nr gry zgodne niezgodne nieczyt.  czas w wideo   klatka  układ (rozpoznany)  plik
   155426   15/15         0        0  00:05:01.867    18094  S2PZZ 2PR13 A3WPP  150-200 zielona.mp4
 ```
+**Ocena trafień.** Przy każdym wyniku program podaje, czym jest różnica:
+- `[identyczny]`: wszystkie 15 figur się zgadza;
+- `[INNA GRA: inna pozycja bębna 4]`: różnica obejmuje całą kolumnę, a odczytana kolumna jest poprawną pozycją taśmy
+  bębna. To inna gra, nie błąd odczytu (błąd odczytu dałby kolumnę niemożliwą na bębnie);
+- `[możliwy błąd odczytu (bęben 3)]`: odczytana kolumna nie może wystąpić na bębnie, więc warto obejrzać grę (`cam-game`).
+Gdy kolumna WPISANEGO układu jest niemożliwa na bębnie, program ostrzega, że to pomyłka przy przepisywaniu.
+
 **Wyszukiwanie ciągu kolejnych układów** (`cam-ciag`) jest najpewniejsze przy słabych kadrach: nawet gdy jeden układ
 jest nieczytelny, ciąg 2–6 kolejnych układów jest jednoznaczny. Układy podajesz w kolejności, a każdy następny ma
 numer o 1 wyższy:
