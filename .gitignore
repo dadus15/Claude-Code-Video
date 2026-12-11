@@ -1,0 +1,4 @@
+# local contact details for CTA cards (kept out of git)
+*.local.json
+# rendered outputs (contain the CTA contact details)
+renders/

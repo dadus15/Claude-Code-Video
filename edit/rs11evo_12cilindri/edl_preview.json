@@ -1,0 +1,24 @@
+{
+  "_comment": "RS11 EVO x Ferrari 12Cilindri - preview cut from 480p Seedance drafts. Durations in seconds (120 BPM grid: 0.5 s per beat). Speed = source frames per output frame; ramps are speed-ups only (frame picking, no interpolation).",
+  "fps": 24,
+  "crf": 20,
+  "shots": [
+    {"name": "hook_wide", "src": "src_draft480/s1_hook_wide.mp4", "src_in": 0.0, "dur": 2.5,
+     "caption": "Ferrari 12Cilindri. Not on factory wheels."},
+    {"name": "headlight_to_wheel", "src": "src_draft480/s2_headlight_wheel.mp4", "src_in": 0.0, "dur": 2.0,
+     "speed": [[0, 1.0], [0.35, 1.0], [0.7, 2.4], [1, 1.0]],
+     "caption": "Turismo Forged RS11 EVO."},
+    {"name": "macro_title", "src": "src_draft480/s3_macro.mp4", "src_in": 0.8, "dur": 3.0,
+     "title": {"text": "RS11 EVO", "sub": "TURISMO FORGED  ·  BRUSHED SILVER", "y": 250, "at": 0.25, "size": 96}},
+    {"name": "rear_wheel_hero", "src": "src_draft480/s4_rear_wheel_hero.mp4", "src_in": 0.0, "dur": 3.0,
+     "push": {"from": 1.0, "to": 1.05, "anchor": [0.5, 0.62], "ease": "inout_sine"},
+     "caption": "Size, offset, finish. Made for yours."},
+    {"name": "profile_driveoff_ramp", "src": "src_draft480/s5_profile_driveoff.mp4", "src_in": 0.3, "dur": 2.0,
+     "speed": [[0, 1.0], [0.3, 1.0], [0.6, 2.6], [1, 2.6]],
+     "caption": "Forged for this exact car."},
+    {"name": "drive_away_ramp", "src": "src_draft480/s6_drive_away.mp4", "src_in": 0.2, "dur": 2.5,
+     "speed": [[0, 1.0], [0.22, 1.0], [0.5, 2.3], [0.75, 2.3], [1, 1.0]],
+     "caption": "Turismo Wheels. Unlock Your Style."}
+  ],
+  "card": {"dur": 3.0, "brand": "TURISMO WHEELS", "navy": "#0A1B2B", "red": "#C7222A", "contact": "contact.local.json"}
+}
