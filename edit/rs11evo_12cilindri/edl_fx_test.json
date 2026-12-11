@@ -1,0 +1,19 @@
+{
+  "fps": 24, "crf": 20,
+  "finish": {"grain": 0.035, "halation": 0.35, "vignette": 0.28, "ca": 0.8, "contrast": 1.04, "saturation": 0.94},
+  "shots": [
+    {"name": "hook_wide", "src": "src_draft480/s1_hook_wide.mp4", "src_in": 0.0, "dur": 2.0,
+     "push": {"from": 1.0, "to": 1.06, "anchor": [0.45, 0.55]},
+     "trans_out": {"type": "whip", "dir": "left", "frames": 8}},
+    {"name": "headlight_to_wheel", "src": "src_draft480/s2_headlight_wheel.mp4", "src_in": 0.0, "dur": 2.0,
+     "speed": [[0, 1.0], [0.5, 1.0], [1, 1.8]], "shake": {"amp": 10},
+     "trans_out": {"type": "zoom", "frames": 8}},
+    {"name": "macro_title", "src": "src_draft480/s3_macro.mp4", "src_in": 0.8, "dur": 2.5,
+     "title": {"text": "RS11 EVO", "sub": "TURISMO FORGED · BRUSHED SILVER", "y": 250, "size": 96, "style": "track_in", "at": 0.2},
+     "trans_out": {"type": "leak", "frames": 12}},
+    {"name": "profile", "src": "src_draft480/s5_profile_driveoff.mp4", "src_in": 0.3, "dur": 2.0,
+     "speed": [[0, 1.0], [0.4, 1.0], [1, 2.4]],
+     "trans_out": {"type": "slide", "dir": "left", "frames": 12}}
+  ],
+  "card": {"dur": 2.5, "brand": "TURISMO WHEELS", "navy": "#0A1B2B", "red": "#C7222A", "contact": "contact.local.json"}
+}
