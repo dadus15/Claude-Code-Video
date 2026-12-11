@@ -5,7 +5,7 @@ description: CINEDANCE — BLOCK LIBRARY v2 (Karima/Kaye method + automotive/pro
 
 # CINEDANCE — BLOCK LIBRARY v2
 
-> v2 = the original v1 library (Parts 1–6, unchanged except where marked **v2**) + Part 7 (the Kaye shot skeleton), Part 8 (automotive / product module), Part 9 (post-production FX with `scripts/reel_fx.py`), Part 10 (lessons from real failures). References: `references/VOSSEN-ANALYSIS.md`, `references/EDIT-FX.md`, `references/EXAMPLE-RS11EVO.md`.
+> v2 = the original v1 library (Parts 1–6, unchanged except where marked **v2**) + Part 7 (the Kaye shot skeleton), Part 8 (automotive / product module), Part 9 (post-production FX with `scripts/reel_fx.py`), Part 10 (lessons from real failures). References: `references/VOSSEN-SHORT-BREAKDOWN.md` (primary reference, shot by shot), `references/VOSSEN-ANALYSIS.md`, `references/EDIT-FX.md`, `references/EXAMPLE-RS11EVO.md`.
 
 Working document. You write a short brief and a list of codes — I assemble the full prompt. The full block texts are also here if you want to assemble something yourself or insert a passage manually.
 
@@ -651,10 +651,10 @@ python3 scripts/reel_fx.py edl.json out.mp4    # needs ffmpeg, numpy, opencv-pyt
 | EDIT-CARD | white brand end card, CTA, light sweep | Last 2.5–3 s |
 
 Edit rules (from the reference and current product-reel practice):
-- 7–10 shots in 15–20 s; average 1.8–2.5 s; the hero detail held 2.5–3 s.
+- When recreating a reference, copy its shot count and cut times exactly (Vossen Short: 5 shots in 15 s: 2.0 / 2.9 / 2.5 / 3.8 / 3.8 s). Otherwise: 5–8 shots in 15 s, 2–4 s each.
 - Cut on the beat or on movement; never cut a camera move before it has visibly travelled.
 - Pair consecutive shots by move direction (slide L → whip L → slide L).
-- At most one whip, one zoom-through and one leak per 15 s. Everything else is a hard cut — the reference is almost entirely hard cuts.
+- At most one whip, one zoom-through and one leak per 15 s, and **none** when recreating a hard-cut reference such as the Vossen Short: there, the "effects" are the 50 % slow motion, the beat-locked cuts and the grade.
 - No speed ramps on parked-car beauty shots; ramps belong to rolling or HFR shots.
 - Sound design follows the cuts: a soft whoosh on a whip (never under text), a sub hit on the drop, a riser that ends on the reveal.
 
@@ -667,7 +667,8 @@ Edit rules (from the reference and current product-reel practice):
 | A prancing horse appeared on the wheel centre cap | The model "knows" Ferraris and fills logos in | WHEEL-LOCK names the cap and bans every emblem explicitly; IF-WRONG line |
 | Competitor's wheel design leaked into the client's wheel | Competitor frames were passed as video references | Competitor frames only for prompt text and POSITION-REF plates |
 | Motion looked fake, "fast-forwarded" | 4 s clips at 480p, then 2.4–2.6× speed-ups by skipping frames | 8 s generations, SPEED-HFR for ramp shots, shutter-blended ramps, 1080p finals |
-| Car drove off in a reel whose reference is parked beauty | Brief drifted from the reference | Match the reference's move vocabulary first (VOSSEN-ANALYSIS), add effects only at seams |
+| Shot plan built from a *related* film, not the reel itself | The reel could not be downloaded; the plan guessed "parked beauty only" and was wrong (the reel has a drive-off and a chase shot) | Analyse the reference reel itself first (Higgsfield `video_analysis_create` on its YouTube copy, cross-checked against YouTube's 25/50/75 % frames; `scripts/analyze_reference.py` on an MP4), then copy its shot count, timings, speeds and cut points 1:1 |
+| Captions, title and card on a reference that has no text | House style applied over the reference | When the brief says "1:1", the reference's text rules win; put the brand on the object (demo plate) and keep the CTA to a short card after the reference length |
 | Inconsistent light between shots (fog vs golden hour) | No shared light description | One LIGHT-BREATH + GRADE-LOCK text pasted into every shot prompt |
 | Car too small in the hook | Wide frame with no size rule | FIRST-FRAME states the car's size as a fraction of frame width |
 

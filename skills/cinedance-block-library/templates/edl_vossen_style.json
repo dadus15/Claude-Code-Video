@@ -1,28 +1,14 @@
 {
   "fps": 24,
   "crf": 18,
-  "finish": {"grain": 0.035, "halation": 0.3, "vignette": 0.25, "ca": 0.8, "contrast": 1.03, "saturation": 0.95},
+  "finish": {"grain": 0.025, "halation": 0.2, "vignette": 0.3, "contrast": 1.08, "saturation": 1.04},
   "shots": [
-    {"name": "1_hook_wide", "src": "src/s1_hook_wide.mp4", "src_in": 2.5, "dur": 2.4,
-     "push": {"from": 1.0, "to": 1.03, "anchor": [0.5, 0.55]},
-     "caption": "Ferrari 12Cilindri. Not on factory wheels.",
-     "trans_out": {"type": "whip", "dir": "left", "frames": 8}},
-    {"name": "2_front_wheel_arc", "src": "src/s2_front_wheel_arc.mp4", "src_in": 2.0, "dur": 2.0,
-     "caption": "Turismo Forged RS11 EVO."},
-    {"name": "3_front_push", "src": "src/s3_front_push.mp4", "src_in": 2.5, "dur": 1.6,
-     "trans_out": {"type": "zoom", "frames": 8}},
-    {"name": "4_macro_title", "src": "src/s4_macro.mp4", "src_in": 2.0, "dur": 2.8,
-     "title": {"text": "RS11 EVO", "sub": "TURISMO FORGED · BRUSHED SILVER", "y": 250, "size": 96, "style": "track_in", "at": 0.25}},
-    {"name": "5_rear_wheel_drop", "src": "src/s5_rear_wheel.mp4", "src_in": 2.0, "dur": 2.2,
-     "shake": {"amp": 12, "hz": 13, "decay": 0.14},
-     "caption": "Size, offset, finish. Made for yours."},
-    {"name": "6_profile", "src": "src/s6_profile.mp4", "src_in": 2.5, "dur": 1.8},
-    {"name": "7_rear_deck", "src": "src/s7_rear_deck.mp4", "src_in": 2.5, "dur": 2.0,
-     "trans_out": {"type": "leak", "frames": 12, "strength": 0.38}},
-    {"name": "8_roll_away_hfr", "src": "src/s8_roll_away_hfr.mp4", "src_in": 1.0, "dur": 1.2,
-     "speed": [[0, 1.0], [0.45, 1.0], [0.75, 2.0], [1, 2.0]],
-     "caption": "Turismo Wheels. Unlock Your Style.",
+    {"name": "1_hook_wide_push", "src": "src/s1_hook_wide.mp4", "src_in": 1.5, "dur": 2.0},
+    {"name": "2_rear_wheel_slide_hfr", "src": "src/s2_rear_wheel_hfr.mp4", "src_in": 1.5, "dur": 2.9},
+    {"name": "3_drive_off", "src": "src/s3_drive_off.mp4", "src_in": 0.8, "dur": 2.5},
+    {"name": "4_ground_front_hfr", "src": "src/s4_ground_front_hfr.mp4", "src_in": 1.0, "dur": 3.8},
+    {"name": "5_chase", "src": "src/s5_chase.mp4", "src_in": 1.0, "dur": 3.8,
      "trans_out": {"type": "slide", "dir": "left", "frames": 12}}
   ],
-  "card": {"dur": 2.5, "brand": "TURISMO WHEELS", "navy": "#0A1B2B", "red": "#C7222A", "contact": "contact.local.json"}
+  "card": {"dur": 2.0, "brand": "TURISMO WHEELS", "navy": "#0A1B2B", "red": "#C7222A", "contact": "contact.local.json"}
 }

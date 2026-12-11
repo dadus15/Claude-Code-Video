@@ -44,49 +44,66 @@ BLOCKS: CAR-LOCK WHEEL-LOCK CAR-PHYSICS PAINT-REFLECT CAM-MOTOR-PUSH|CAM-SLIDER|
 **NEGATIVE**
 > No change of the wheel design between frames, no extra or missing spokes, no logos or horse on the centre caps, no wheels turning on the parked car, no body morphing, no second car, no people, no text, no number plate, no studio reflections, no plastic CG paint, no HDR, no glow, no time-lapse clouds, no fast-forward look, no camera shake, no floating AI camera, no zoom.
 
-## Shot prompts (shot-specific part; append the shared texts above, then LOCKS)
+## Shot plan v2: 1:1 with the Vossen Short (`VOSSEN-SHORT-BREAKDOWN.md`)
 
-### 1 — Hook wide (start K1) · CAM-MOTOR-PUSH · 8 s
-> A cinematic commercial shot. The dark blue Ferrari 12Cilindri stands parked on the gravel lakeshore between two autumn trees, the lake and the mountain behind it.
-> FIRST FRAME: the start image exactly. The car sits in the middle of the frame, its body about three-fifths of the frame width, its roofline at about half the frame height; the two tree trunks frame it left and right, their canopies fill the top of the frame; asphalt and gravel with fallen leaves fill the bottom 40 %.
-> OPTICS: 24 mm full-frame look, about 74 degrees horizontal field of view, one constant focal length, deep focus from the leaves at the bottom edge to the far mountains.
-> CAMERA: a slow, perfectly linear push straight toward the car on a real motorised dolly at a constant height of one metre, about 40 cm over the whole shot. It eases in over the first half second, travels at one even speed, eases out over the last second and holds. Level horizon, no pan, no tilt, no shake.
-> ACTION: 0:00-0:03 the push begins; a leaf drifts down in front of the left tree; ripples shimmer on the lake. 0:03-0:06 the push continues evenly; tree reflections slide slowly across the bonnet and the doors; a thin cloud shadow crosses the far slope. 0:06-0:08 the push settles and holds; the car is still; leaves stir on the gravel.
-> LOCKS: one car, parked and completely still, wheels not turning. One continuous shot: one slow linear push at one metre height, then hold. The wheels stay identical to the references.
+| # | In edit (s) | Keyframe | Generate | Speed | Camera |
+|---|---|---|---|---|---|
+| 1 | 0.0–2.0 | K1v2 (new): wide front ¾, eye level 1.5 m, 35 mm | 6 s | real time | gimbal push ~1 m + slight tilt down |
+| 2 | 2.0–4.9 | K2 (exists: modelled on the reference cover frame) | 6 s | **SPEED-HFR ½** | lateral track L→R ~0.5 m at hub height |
+| 3 | 4.9–7.4 | K3v2 (new): rear ¾ by the lake, bench on the left, 1 m, 35 mm | 6 s | real time | static, slight follow-pan; car drives off right→left |
+| 4 | 7.4–11.2 | K4v2 (new): ground-level front ¾, 20 cm, 26 mm | 6 s | **SPEED-HFR ½** | ultra-slow push + rise |
+| 5 | 11.2–15.0 | K5v2 (new): chase from behind on the mountain road, plate "TURISMO" | 6 s | real time | chase car at matched speed, 70 cm |
+| card | 15.0–17.0 | — | — | — | Turismo CTA (required by the account rules; the reference has none) |
 
-### 2 — Front wheel arc (start K6) · CAM-ARC · 8 s
-> A cinematic commercial shot of the front RS11 EVO wheel of the parked dark blue Ferrari 12Cilindri, at hub height, with the headlight above it.
-> FIRST FRAME: the start image exactly; the front wheel fills about the lower half of the frame, the headlight and the front fender curve above it.
-> OPTICS: 35 mm full-frame look, about 54 degrees horizontal field of view, focus on the spokes, the rear of the car and the lake falling gently soft.
-> CAMERA: the camera travels a slow arc of about 20 degrees around the front wheel on a real curved track at hub height, about 40 cm above the ground, from slightly in front of the wheel toward the side, keeping the wheel centre at the same place in the frame. Constant slow speed, soft start, soft stop, then hold. The background swings slowly behind the wheel; the wheel only changes angle.
-> ACTION: 0:00-0:03 the arc begins; sunlight glints along the brushed spokes. 0:03-0:06 the arc continues; the lake and the trees slide behind the wheel; the yellow caliper shows between the spokes. 0:06-0:08 the arc settles and holds; a leaf lands on the gravel beside the tyre.
-> LOCKS: the wheel is still and identical to @wheel_front; five double-arm spokes; small silver cap with the small GT logo. One continuous arc at hub height, then hold.
+The shared CAR-LOCK + WHEEL-LOCK, WORLD + LIGHT + GRADE, REALISM, AUDIO and NEGATIVE texts above go into every prompt. **v2 grade change** for all shots: *"clear autumn morning, low sun through the canopy as back- and side-light, high contrast with deep, nearly crushed blacks under the car, rich saturated paint, cyan-blue sky, golden leaves, a subtle vignette"*. This replaces "natural and restrained".
 
-### 3 — Dead-on front push (start K7, to be made) · CAM-MOTOR-PUSH · 8 s
-> Dead-centre front view of the parked car at grille height (80 cm), 35 mm, deep focus; a slow linear push of about 50 cm toward the nose, ease-in, constant speed, ease-out, hold. The lake and the mountain stay centred behind the car; reflections of the trees slide symmetrically across the bonnet. LOCKS: car still, symmetrical framing, one push then hold.
+### 1: Hook wide (K1v2) · 6 s · real time
+> A cinematic commercial shot. The dark blue Ferrari 12Cilindri is parked on the gravel lakeshore under autumn trees, front three-quarter to the camera.
+> FIRST FRAME: the start image exactly. The car spans from 20 % to 80 % of the frame width, its body between 35 % and 60 % of the frame height; gravel with fallen leaves fills the bottom 40 % of the frame; tree trunks and golden canopies frame the sides and the top; the lake with low mist lies behind the car.
+> OPTICS: 35 mm full-frame look, about 54 degrees horizontal field of view, one constant focal length, deep focus.
+> CAMERA: a 3-axis motorised gimbal at eye level (1.5 m), operated by a real operator walking slowly forward: one smooth push-in of about one metre toward the car with a slight tilt down, easing in from the first frame and easing out at the end, then holding. Horizon level; faint organic float, no shake.
+> ACTION: 0:00-0:02 the push begins; dappled sunlight flickers on the roof as the canopy moves in a light breeze. 0:02-0:04 the push continues; tree reflections slide across the bonnet; mist drifts low over the lake. 0:04-0:06 the push settles and holds; a leaf drops onto the gravel.
+> LOCKS: one car, parked and still, wheels not turning. One continuous gimbal push of about one metre, then hold.
 
-### 4 — RS11 EVO macro (start K3) · CAM-SLIDER · 8 s
-> A cinematic macro commercial shot of the RS11 EVO wheel: the spokes, the brushed grain, the small silver cap and the yellow caliper.
-> FIRST FRAME: the start image exactly; the wheel centre slightly above the middle of the frame, spokes reaching to the frame edges.
-> OPTICS: 100 mm macro look, about 20 degrees horizontal field of view; focus razor-thin on the spoke faces, the caliper slightly soft, the background a soft wash of gold and slate.
-> CAMERA: a real 1.2 m slider moves left to right at a slow constant speed, about 30 cm over the shot, at hub height. Focus travels slowly along the spoke surfaces. Soft start, soft stop, hold.
-> ACTION: 0:00-0:03 light rakes across the brushed grain, a fine highlight runs along one spoke edge. 0:03-0:06 the next spoke catches the sun; the yellow caliper glows between the arms. 0:06-0:08 the slide settles; the highlight rests on the cap.
-> LOCKS: the wheel is still; the design is identical to @wheel_front at macro scale; the cap shows only the small GT logo.
+### 2: Rear wheel profile (K2) · 6 s · slow motion
+> A cinematic commercial close shot of the rear RS11 EVO wheel, the rear haunch and the ducktail of the parked car; the mountain peak with its white cloud band above the roofline; an autumn branch across the top of the frame.
+> FIRST FRAME: the start image exactly. The rear wheel occupies 40–85 % of the frame width and 25–65 % of the height.
+> OPTICS: 50 mm full-frame look, about 40 degrees horizontal field of view; the rim and the fender razor-sharp, the mountain soft.
+> CAMERA: a real camera slider at hub height (45 cm) tracking slowly left to right, about 50 cm over the shot, constant speed, soft start, soft stop. The wheel stays prominent; the background slides slowly behind it with true parallax.
+> SLOW MOTION, constant for the whole shot: everything moves at half of real speed, as from a real camera at 48 frames per second conformed to 24: the cloud band drifts slowly, the leaves on the branch sway in slow motion, a falling leaf floats down.
+> ACTION: 0:00-0:02 the slide begins; a highlight runs along the brushed spokes. 0:02-0:04 the yellow caliper shows between the spokes as the angle changes. 0:04-0:06 the slide settles; the highlight rests on the rim lip.
+> LOCKS: the wheel is still and identical to @wheel_rear; half-speed slow motion throughout; one slow lateral slide, then hold. *(Drop "real time" from the shared REALISM line for this shot.)*
 
-### 5 — Rear wheel hero (start K2) · CAM-MOTOR-PUSH · 8 s
-> Rear wheel under an autumn branch, the mountain with its cloud band above the rear deck (the reference's signature frame). Hub height (45 cm), 40 mm, deep-ish focus. A slow linear push of about 30 cm toward the rear wheel, ease-in, constant, ease-out, hold. Leaves on the branch at the top edge move gently in the breeze; one leaf falls past the lens; the cloud band shifts slowly. LOCKS: car still, rear wheel identical to @wheel_rear, one push then hold.
+### 3: Drive-off (K3v2) · 6 s · real time
+> A cinematic commercial shot. Rear three-quarter view of the dark blue Ferrari 12Cilindri on the lakeside gravel, a wooden bench and fence on the left, the lake behind. The car pulls away and drives off from right to left along the gravel toward the lake road.
+> FIRST FRAME: the start image exactly: the car stands in the lower centre of the frame (30–70 % of the width, 40–65 % of the height), its full-width rear light bar lit.
+> OPTICS: 35 mm full-frame look, about 54 degrees horizontal field of view, medium depth of field, the rear of the car in focus.
+> CAMERA: a locked tripod at waist height (1 m); in the second half the operator pans slightly to follow the car, smooth and a fraction late. No travel, no zoom.
+> ACTION: 0:00-0:01 the car is still; faint exhaust haze at the tailpipes. 0:01-0:03 it pulls away gently: a few millimetres of squat, the rear tyres roll on the gravel at road speed with no slip, a little dust and a few leaves are kicked up behind them. 0:03-0:06 it drives off right to left at about 15–20 km/h, getting smaller, the dust settling behind it.
+> CAR-PHYSICS: the wheels rotate exactly at road speed, the spokes soften with natural rotational motion blur and never spin backwards; the wheel design stays identical while turning; the car moves only forward along its own axis.
+> AUDIO: the V12 pulling away at low revs, tyres crunching on the gravel, a few leaves skittering. No music.
+> LOCKS: one car, driving off right to left along the gravel; static camera with a slight follow-pan; real time.
 
-### 6 — Profile lock-off (start K4) · static tripod with life · 8 s
-> Full side profile at 90 cm height, 50 mm, the whole car sharp, trees and shoreline softly rolled off. CAM-LIVING-TRIPOD: locked, level, only a faint 2–3 px organic drift. The world moves: ripples on the lake, mist at the foot of the mountain, a leaf falling, a cloud shadow sliding along the far shore, reflections breathing on the doors as the light changes. LOCKS: car still, wheels identical, frame locked.
+### 4: Ground-level front ¾ (K4v2) · 6 s · slow motion
+> A cinematic commercial low beauty shot from ground level: the front RS11 EVO wheel, the headlight and the front bumper of the parked car dominate the frame; the golden canopy and blue sky above.
+> FIRST FRAME: the start image exactly. The front wheel and bumper fill 15–85 % of the frame width and 25–75 % of the height; out-of-focus gravel at the bottom edge.
+> OPTICS: 26 mm full-frame look, about 70 degrees horizontal field of view; the front wheel face and the headlight sharp, the foreground gravel soft.
+> CAMERA: a motorised gimbal starting 20 cm above the ground: an ultra-slow push-in of about 30 cm combined with a slow rise of about 25 cm, eased in and out.
+> SLOW MOTION, constant: half of real speed, as from a real camera at 48 frames per second conformed to 24: sunlight flickers slowly through the canopy, a leaf falls in slow motion across the frame.
+> ACTION: 0:00-0:02 the push and rise begin; specular highlights glint on the fender and the polished wheel lip. 0:02-0:04 the canopy light flickers over the bonnet. 0:04-0:06 the move settles; the wheel holds the centre of attention.
+> LOCKS: the wheel is still and identical to @wheel_front; half-speed slow motion; one slow push + rise, then hold.
 
-### 7 — Rear ¾ deck push (start K5) · CAM-MOTOR-PUSH · 8 s
-> Rear three-quarter at 1.4 m, 45 mm, branches framing the top; a slow linear push of about 40 cm along the rear deck toward the rear wheel and the exhausts; tree reflections glide across the rear haunch. LOCKS: car still, one push then hold.
+### 5: Chase on the mountain road (K5v2) · 6 s · real time
+> A cinematic commercial tracking shot from directly behind the dark blue Ferrari 12Cilindri as it drives along a two-lane alpine road beside the lake, mountains with a cloud band ahead, conifers and autumn trees beside the road. Its rear demo plate reads exactly "TURISMO" in black bold sans-serif on a white plate: the only text in the shot.
+> FIRST FRAME: the start image exactly; the car spans 20–75 % of the frame width and 45–80 % of the height, the road's dashed centre line on the left.
+> OPTICS: 35 mm full-frame look, deep focus, the car locked sharp.
+> CAMERA: a real camera car (chase vehicle) follows at exactly the car's speed, about 6 m behind, lens 70 cm above the road. The car stays at the same place in the frame; the road surface and the roadside trees stream past with heavy motion blur; slight lateral drift of the chase car and fine road vibration.
+> ACTION: 0:00-0:06 the car drives at 60–80 km/h along the road, through one gentle bend, the body rolling slightly into it; the wheels rotate at road speed with natural rotational blur; the rear light bar glows softly.
+> AUDIO: wind rush, the V12 at mid revs, tyre roar on asphalt. No music.
+> LOCKS: one car, driving away from the camera at constant speed; one continuous chase shot from directly behind; the plate reads "TURISMO" and nothing else; the wheel design stays identical while turning.
 
-### 8 — Roll-away (start K5) · SPEED-HFR ½ · static camera · 8 s
-> The car pulls away slowly from the camera toward the lake road and the mountain, in slow motion at about half real speed, as from a real high-speed camera at 48 frames per second conformed to 24. The camera is locked at 1 m. The wheels rotate exactly at road speed with no slip, their spokes softening with natural rotational blur, never reverse-spinning; a few millimetres of squat as it pulls away; leaves skitter up behind the tyres and fall back slowly. *(Replace the REALISM line "real time — no slow motion" with SPEED-HFR for this shot.)* LOCKS: one car, moving only forward along its own axis; the wheel design stays identical while turning.
-
-## Edit (picture) — `templates/edl_vossen_style.json`
-Hard cuts on beat; whip L between 1→2; zoom-through into 4 with the "RS11 EVO" track-in title; hit on 5 (the drop); leak out of 7; ramp 1→2× on 8; slide into the card. Finish: grain 0.035, halation 0.3, vignette 0.25, CA 0.8, contrast 1.03, saturation 0.95; mids pulled down to the reference (median L* ≈ 31).
+## Edit v2 (picture): `templates/edl_vossen_style.json`
+Hard cuts at 2.0 / 4.9 / 7.4 / 11.2 s, each on an audio event (vocal hook → drop → hit → shout → snare); no captions or titles over the reference part; grade to median L* ≈ 31 with deep blacks and a subtle vignette; light grain only; CTA card 15.0–17.0 s. Music: phonk/hip-hop at ~130 BPM with a clean vocal hook in place of the profanity (the client's rule).
 
 ## Cost (Higgsfield, Seedance 2.5, 9:16, Dec 2026 prices)
 - Draft 480p: 8 s = 24 credits per shot.

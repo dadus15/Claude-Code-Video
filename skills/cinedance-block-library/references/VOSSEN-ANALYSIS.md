@@ -1,4 +1,6 @@
-# Vossen × Novitec 12Cilindri N-Largo — technical analysis of the reference
+# Vossen × Novitec 12Cilindri N-Largo — background analysis (same shoot)
+
+> **Superseded for the shot plan by `VOSSEN-SHORT-BREAKDOWN.md`** (analysis of the reel itself). This file stays for the measured look and the camera vocabulary of the shoot. Sections 4–5 below were written before the reel could be analysed: the reel *does* contain driving (a drive-off at 4.9 s and a chase shot from 11.2 s) and 50 % slow-motion details. Use the Short breakdown for structure and timing.
 
 Reference: Instagram reel by @vossen, post `Df7Xvu9Rjvw` — Novitec Ferrari 12Cilindri N-Largo (Rosso red) on Vossen/Novitec NF12 forged wheels (21" front / 22" rear, centre-lock, brushed silver), parked at an alpine lake in autumn.
 
@@ -52,14 +54,14 @@ Transitions: hard cuts throughout.
 
 ## 4. What this means for our reel (Turismo RS11 EVO × Ferrari 12Cilindri, blue)
 
-1. **The car is parked.** The reference is a beauty piece; motion comes from the camera and the world (leaves, water, mist, reflections), not from driving. A single rolling shot at the end is allowed as our own addition, generated with SPEED-HFR so it can be ramped properly.
+1. ~~The car is parked.~~ **Corrected:** the reel mixes parked details (50 % slow motion) with two driving shots in real time. See `VOSSEN-SHORT-BREAKDOWN.md`.
 2. **Every move is slow, linear and mechanical** (CAM-MOTOR-PUSH, CAM-SLIDER, CAM-ARC at hub height). No AI "floating" camera.
 3. **Real time, 180° shutter.** Our v1 preview sped clips up 2.4–2.6× by skipping frames — this is the main reason it read as fake.
 4. **Generate 8 s, use the middle 2–3 s.**
 5. **Grade down**: mids −10 %, highlight roll-off, one shared light text for every shot (GRADE-LOCK).
 6. **Effects only at seams** (see `EDIT-FX.md`): mostly hard cuts on beat; one whip, one zoom-through into the macro, one leak, a hit on the drop, a track-in title, film finish, white card.
 
-## 5. Shot plan mirrored on the reference (target 18 s at 24 fps)
+## 5. (Outdated) first shot plan: replaced by the 5-shot plan in VOSSEN-SHORT-BREAKDOWN.md / EXAMPLE-RS11EVO.md
 
 | # | Reference equivalent | Our shot | Move | In edit |
 |---|---|---|---|---|
