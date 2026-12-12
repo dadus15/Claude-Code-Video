@@ -213,6 +213,58 @@ class Shot:
             pos += s
         self.shutter = cfg.get("shutter", 180) / 360.0
         self.txt = {}
+        self.grade = self._fit_grade(cfg.get("grade"))
+
+    def _fit_grade(self, g):
+        """Per-shot grade. {"gamma":0.9,"sat":1.1,"gain":1.0} applied as is, or
+        {"match_L50":40,"match_sat":0.29} solved from 5 sample frames so that the median
+        L* (0-100) and mean HSV saturation hit the reference values measured by
+        analyze_reference.py. Applied before the global finish."""
+        if not g:
+            return None
+        g = dict(g)
+        if "match_L50" in g or "match_sat" in g:
+            ks = np.linspace(0, self.n - 1, 5).astype(int)
+            smp = [np.clip(place(self.source(k), 1.0, [0.5, 0.5]), 0, 255)[::4, ::4] / 255.0 for k in ks]
+
+            def meas(gamma, sat):
+                Ls, Ss = [], []
+                for x in smp:
+                    y = np.clip(x, 0, 1) ** gamma
+                    m = y.mean(axis=2, keepdims=True)
+                    y = np.clip(m + (y - m) * sat, 0, 1).astype(np.float32)
+                    Ls.append(np.median(cv2.cvtColor(y, cv2.COLOR_BGR2LAB)[..., 0]))
+                    Ss.append(cv2.cvtColor(y, cv2.COLOR_BGR2HSV)[..., 1].mean())
+                return float(np.mean(Ls)), float(np.mean(Ss))
+
+            gamma, sat = 1.0, 1.0
+            for _ in range(4):  # alternate: gamma for L50, then sat for saturation
+                if "match_L50" in g:
+                    lo, hi = 0.35, 2.5
+                    for _ in range(18):
+                        mid = (lo + hi) / 2
+                        if meas(mid, sat)[0] > g["match_L50"]:
+                            lo = mid
+                        else:
+                            hi = mid
+                    gamma = (lo + hi) / 2
+                if "match_sat" in g:
+                    s_now = meas(gamma, 1.0)[1]
+                    sat = float(np.clip(g["match_sat"] / max(s_now, 1e-3), 0.5, 1.6))
+            g["gamma"], g["sat"] = gamma, sat
+            L, S = meas(gamma, sat)
+            print(f"  grade {self.cfg.get('name', '')}: gamma {gamma:.3f} sat x{sat:.2f} -> L50 {L:.1f} sat {S:.3f}")
+        return g
+
+    def apply_grade(self, img):
+        g = self.grade
+        if not g:
+            return img
+        x = np.clip(img / 255.0, 0, 1) ** g.get("gamma", 1.0) * g.get("gain", 1.0)
+        if g.get("sat", 1.0) != 1.0:
+            m = x.mean(axis=2, keepdims=True)
+            x = m + (x - m) * g["sat"]
+        return np.clip(x, 0, 1) * 255.0
 
     def source(self, k):
         p, s = self.pos[k], self.spd[k]
@@ -235,7 +287,7 @@ class Shot:
         u = k / max(self.n - 1, 1)
         p = cfg.get("push", {"from": 1.0, "to": 1.0, "anchor": [0.5, 0.5]})
         z = p["from"] + (p["to"] - p["from"]) * ease(p.get("ease", "inout_sine"), u)
-        img = place(self.source(k), z, p.get("anchor", [0.5, 0.5]))
+        img = self.apply_grade(place(self.source(k), z, p.get("anchor", [0.5, 0.5])))
         t = k / self.fps
         sh = cfg.get("shake")
         if sh:

@@ -649,10 +649,11 @@ python3 scripts/reel_fx.py edl.json out.mp4    # needs ffmpeg, numpy, opencv-pyt
 | EDIT-FINISH | grain, halation, vignette, chromatic aberration, contrast, saturation | Unifies AI shots into one "shot on film" look |
 | EDIT-LETTERBOX | animated cinema bars | Opening/closing "film" moment |
 | EDIT-CARD | white brand end card, CTA, light sweep | Last 2.5–3 s |
+| EDIT-GRADE | per-shot `grade: {"match_L50": 40, "match_sat": 0.29}` (or gamma/sat/gain) | Match every shot to the reference shot's measured brightness and saturation; references vary per shot |
 | EDIT-SMOOTH | `scripts/smooth_motion.py` — removes the once-per-second camera "pulse" of AI clips (gimbal-style path smoothing) | **Every generated shot, before the edit.** Trim to the used window ± 0.5 s first, then `--sigma 2.5–5 --margin 1.03–1.06 --phase <trimmed frames> --report` |
 
 Edit rules (from the reference and current product-reel practice):
-- When recreating a reference, copy its shot count and cut times exactly (Vossen Short: 5 shots in 15 s: 2.0 / 2.9 / 2.5 / 3.8 / 3.8 s). Otherwise: 5–8 shots in 15 s, 2–4 s each.
+- When recreating a reference, copy its shot count and cut times exactly (Vossen Short, measured: 5 shots in 14.47 s: 2.17 / 2.93 / 3.20 / 3.07 / 3.10 s, cuts on 2-bar phrases at 160 BPM). Otherwise: 5–8 shots in 15 s, 2–4 s each.
 - Cut on the beat or on movement; never cut a camera move before it has visibly travelled.
 - Pair consecutive shots by move direction (slide L → whip L → slide L).
 - At most one whip, one zoom-through and one leak per 15 s, and **none** when recreating a hard-cut reference such as the Vossen Short: there, the "effects" are the 50 % slow motion, the beat-locked cuts and the grade.
@@ -673,6 +674,7 @@ Edit rules (from the reference and current product-reel practice):
 | Inconsistent light between shots (fog vs golden hour) | No shared light description | One LIGHT-BREATH + GRADE-LOCK text pasted into every shot prompt |
 | Camera "breathes" once per second; motion reads as CG even on clean, smooth shots | Seedance builds clips from temporal chunks; at every 24-frame boundary the virtual camera jumps (measured 3–8× the motion deviation of other frames, scale and position) | Run `smooth_motion.py` on every shot (trim first; keep correction inside the overscan; check the report reads ≈ 1.0). Measure with `analyze_reference.py` (`frames.csv`: scale/inlier spikes at frames 24, 48, 72 …) |
 | Car stands still for the first 2 s of a drive-off | The model holds the start frame (duplicate frames, zero motion) before the action | Read `dups` and speed in the per-second table and set `src_in` where the action starts; write the action start at 0.5–1 s in ACTION timecodes |
+| Timings and camera moves taken from an AI video analysis were wrong (length 15.0 vs 14.47 s, cuts up to 0.9 s off, shot 3 "drive-off" is really an engine start, shot 4 "push + rise" is really an arc right, shot 2 slider direction) | Text analysis of a video is an estimate | Get the actual file (a phone screen recording is enough), crop away the player UI, find the loop offset, run `analyze_reference.py`, and copy the measured table |
 | Polish captions rendered as boxes (ą ę ł ż missing) | The bundled DM Sans is a Latin subset | For Polish text use a full font (e.g. DejaVu Sans / Noto Sans) or a full DM Sans build; test-render "ąćęłńóśźż" before every render with Polish text |
 | Drafts looked darker and moodier than the reference | The written analysis said "crushed blacks"; the reference frames measure brighter (median L* 42–44 on daylight shots) | Always build a side-by-side sheet (reference still vs own frame, same shot) with measured L*/saturation before approving drafts |
 | Car too small in the hook | Wide frame with no size rule | FIRST-FRAME states the car's size as a fraction of frame width |

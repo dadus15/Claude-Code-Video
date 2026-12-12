@@ -2,6 +2,21 @@
 
 Source: YouTube Short `zJbLUYsfB4E` by @VossenWheels (the same edit as the Instagram reel `Df7Xvu9Rjvw`). **This is the primary reference.** It supersedes the shot plan in `VOSSEN-ANALYSIS.md`: that file was built before the reel itself could be analysed, and its claim that the car stays parked is wrong.
 
+## MEASURED ON THE REAL SHORT (phone screen recording, analyze_reference.py) — this table wins
+
+Source: a screen recording of the YouTube Short (512×1328, ~30 fps capture, video area 512×920 at y=181, right-hand UI column excluded for motion). The recording starts 0.37 s into the Short (every frame after the loop point matches the start with that offset), so **Short time = recording time + 0.37 s**. Total length **14.47 s** (not 15.0). Earlier Higgsfield timings were off by up to 0.9 s and two camera moves were wrong.
+
+| # | Short time | dur | what happens | camera (measured) | speed | L50 | sat |
+|---|---|---|---|---|---|---|---|
+| 1 | 0.00–2.17 | 2.17 | wide front ¾, parked, car ~55 % of width in the lower half; red trees | push-in **10.2 %/s**, steady | real time | 29.5 | 0.27 |
+| 2 | 2.17–5.10 | 2.93 | rear wheel profile, mountain + cloud band | **slider, camera moving RIGHT** (image slides left), constant **10.3 % W/s**, clear parallax (2.2) | constant, no ramp | 23.0 | 0.46 |
+| 3 | 5.10–8.30 | 3.20 | rear ¾ by the lake with the bench, **car stays parked: engine start** (exhaust puff/dust, rear light bar lights up) | slow **pan left** 3.9 % W/s, eased in | real time | 40.0 | 0.29 |
+| 4 | 8.30–11.37 | 3.07 | low front ¾ close (headlight, front wheel), car parked | **low arc/truck to the RIGHT** 9.9 % W/s with strong parallax, slight pull-out (−2 %/s) | real time | 25.1 | 0.40 |
+| 5 | 11.37–14.47 | 3.10 | chase on the lake road, **rear-left ¾, low and close**, car on a bend; trees pass close on the right at the end | chase car **gaining** (push-in 8 %/s) + lateral 13 % W/s | real time | 47.2 | 0.25 |
+
+Audio: phonk, beat period 0.375 s (**160 BPM**, half-time feel); 0–2.0 s voice line only, the bass drop lands on cut 1; cuts follow 2-bar phrases (~8 beats ≈ 3.0 s). Loudness −14.1 LUFS, LRA 1.3, peak −2.9 dBFS. No on-screen text.
+Grade: per-shot brightness varies a lot (L50 23–47): the wheel/detail shots are low-key, the lake and road shots high-key. Match per shot (`reel_fx.py` shot `grade: {match_L50, match_sat}`), not with one global look.
+
 ## How this was measured — confidence
 
 | Data | Source | Confidence |

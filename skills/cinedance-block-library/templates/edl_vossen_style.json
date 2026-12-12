@@ -1,14 +1,75 @@
 {
-  "fps": 24,
-  "crf": 18,
-  "finish": {"grain": 0.025, "halation": 0.2, "vignette": 0.3, "contrast": 1.08, "saturation": 1.04},
-  "shots": [
-    {"name": "1_hook_wide_push", "src": "src/s1_hook_wide.mp4", "src_in": 1.5, "dur": 2.0},
-    {"name": "2_rear_wheel_slide_hfr", "src": "src/s2_rear_wheel_hfr.mp4", "src_in": 1.5, "dur": 2.9},
-    {"name": "3_drive_off", "src": "src/s3_drive_off.mp4", "src_in": 0.8, "dur": 2.5},
-    {"name": "4_ground_front_hfr", "src": "src/s4_ground_front_hfr.mp4", "src_in": 1.0, "dur": 3.8},
-    {"name": "5_chase", "src": "src/s5_chase.mp4", "src_in": 1.0, "dur": 3.8,
-     "trans_out": {"type": "slide", "dir": "left", "frames": 12}}
-  ],
-  "card": {"dur": 2.0, "brand": "TURISMO WHEELS", "navy": "#0A1B2B", "red": "#C7222A", "contact": "contact.local.json"}
+ "fps": 24,
+ "crf": 18,
+ "finish": {
+  "grain": 0.025,
+  "halation": 0.2,
+  "vignette": 0.3,
+  "contrast": 1.08,
+  "saturation": 1.04
+ },
+ "shots": [
+  {
+   "name": "1_hook_wide_push",
+   "src": "src/s1_hook_wide.mp4",
+   "src_in": 1.5,
+   "dur": 2.1667,
+   "grade": {
+    "match_L50": 29.5,
+    "match_sat": 0.27
+   }
+  },
+  {
+   "name": "2_rear_wheel_slider_right",
+   "src": "src/s2_rear_wheel_hfr.mp4",
+   "src_in": 1.5,
+   "dur": 2.9167,
+   "grade": {
+    "match_L50": 23.0,
+    "match_sat": 0.46
+   }
+  },
+  {
+   "name": "3_engine_start_pan_left",
+   "src": "src/s3_drive_off.mp4",
+   "src_in": 0.8,
+   "dur": 3.2083,
+   "grade": {
+    "match_L50": 40.0,
+    "match_sat": 0.29
+   }
+  },
+  {
+   "name": "4_low_front_arc_right",
+   "src": "src/s4_ground_front_hfr.mp4",
+   "src_in": 1.0,
+   "dur": 3.0833,
+   "grade": {
+    "match_L50": 25.1,
+    "match_sat": 0.4
+   }
+  },
+  {
+   "name": "5_chase_rear_left",
+   "src": "src/s5_chase.mp4",
+   "src_in": 1.0,
+   "dur": 3.0833,
+   "trans_out": {
+    "type": "slide",
+    "dir": "left",
+    "frames": 12
+   },
+   "grade": {
+    "match_L50": 47.2,
+    "match_sat": 0.25
+   }
+  }
+ ],
+ "card": {
+  "dur": 2.0,
+  "brand": "TURISMO WHEELS",
+  "navy": "#0A1B2B",
+  "red": "#C7222A",
+  "contact": "contact.local.json"
+ }
 }
