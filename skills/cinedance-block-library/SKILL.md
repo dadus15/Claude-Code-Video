@@ -673,6 +673,8 @@ Edit rules (from the reference and current product-reel practice):
 | Inconsistent light between shots (fog vs golden hour) | No shared light description | One LIGHT-BREATH + GRADE-LOCK text pasted into every shot prompt |
 | Camera "breathes" once per second; motion reads as CG even on clean, smooth shots | Seedance builds clips from temporal chunks; at every 24-frame boundary the virtual camera jumps (measured 3–8× the motion deviation of other frames, scale and position) | Run `smooth_motion.py` on every shot (trim first; keep correction inside the overscan; check the report reads ≈ 1.0). Measure with `analyze_reference.py` (`frames.csv`: scale/inlier spikes at frames 24, 48, 72 …) |
 | Car stands still for the first 2 s of a drive-off | The model holds the start frame (duplicate frames, zero motion) before the action | Read `dups` and speed in the per-second table and set `src_in` where the action starts; write the action start at 0.5–1 s in ACTION timecodes |
+| Polish captions rendered as boxes (ą ę ł ż missing) | The bundled DM Sans is a Latin subset | For Polish text use a full font (e.g. DejaVu Sans / Noto Sans) or a full DM Sans build; test-render "ąćęłńóśźż" before every render with Polish text |
+| Drafts looked darker and moodier than the reference | The written analysis said "crushed blacks"; the reference frames measure brighter (median L* 42–44 on daylight shots) | Always build a side-by-side sheet (reference still vs own frame, same shot) with measured L*/saturation before approving drafts |
 | Car too small in the hook | Wide frame with no size rule | FIRST-FRAME states the car's size as a fraction of frame width |
 
 ### Checklist additions (v2)

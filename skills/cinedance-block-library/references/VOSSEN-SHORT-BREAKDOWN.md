@@ -28,6 +28,11 @@ Source: YouTube Short `zJbLUYsfB4E` by @VossenWheels (the same edit as the Insta
 | 4 | 7.4–11.2 | 3.8 | Low front ¾ beauty: front wheel and bumper fill 15–85 % of the width and 25–75 % of the height; golden canopy and blue sky above; soft gravel in the foreground | Ultra-slow gimbal push-in combined with a slow rise (pedestal up) | ground ~15–25 cm · ~24–28 mm · front wheel and headlight sharp, foreground gravel soft | **50 % slow motion** | parked | snare hit |
 | 5 | 11.2–15.0 | 3.8 | Chase from directly behind on a two-lane mountain road; car at 20–75 % of the width and 45–80 % of the height; road dashes on the left; mountain and sky above; "NOVITEC" plate | Chase vehicle at matched speed, slight lateral drift | ~60–80 cm · ~35 mm · car locked sharp | real time | **driving** at 60–80 km/h | end (cut to black) |
 
+### Corrections from the side-by-side frame comparison (v2 drafts vs the reference stills)
+- **Shot 5 is not "directly behind".** The 11.25 s frame shows a **rear-left ¾** angle from a **low** camera (~40–50 cm), close: the car fills ~60 % of the width, on the right half of the frame, through a right-hand bend; the bottom ~40 % is blurred light-grey asphalt. Generate the chase this way (a "directly behind, centred" prompt gives a different shot).
+- **Shot 3:** camera higher and further back than the drafts: the car sits in the upper-middle of the frame; the bottom 40 % is empty grey road; soft hazy light, not hard dappled sun.
+- **Grade is brighter and airier than "crushed blacks" suggests.** Median L* per shot: 31 (shot 2, full-res cover), 42 (shot 3), 44 (shot 5); saturation 0.40 / 0.24 / 0.18 (the 3 and 5 frames are compressed thumbnails, so saturation reads low, but the brightness gap is real). Shots 3–5 are high-key daylight; only the wheel close-up is low-key.
+
 ### Light and grade (all shots)
 Clear autumn morning, low sun filtering through the canopy as back- and side-light, dappled on the ground and the roof; mist on the lake and a cloud band on the mountain. High contrast with deep, nearly crushed blacks (under the car, the tyres, the diffuser). Rich, saturated red, warm golden leaves, cyan-blue sky, neutral bright silver on the wheels; subtle vignette. Measured on shot 2: median L* 30.6 (low-key mids), highlights rolled off at L* 82, saturation 0.42.
 
