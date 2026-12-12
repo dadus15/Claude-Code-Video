@@ -1,0 +1,96 @@
+{
+ "fps": 24,
+ "crf": 19,
+ "finish": {
+  "grain": 0.025,
+  "halation": 0.15,
+  "vignette": 0.18,
+  "contrast": 1.0,
+  "saturation": 1.0
+ },
+ "shots": [
+  {
+   "name": "1_hook_wide_push",
+   "src": "src_v2_draft480_smooth/s1_hook_wide.mp4",
+   "src_in": 0.5,
+   "dur": 2.1667,
+   "grade": {
+    "match_L50": 29.5,
+    "match_sat": 0.272
+   }
+  },
+  {
+   "name": "2_slider_right_v3",
+   "src": "src_v3_draft480_smooth/s2_slider_right.mp4",
+   "src_in": 0.1,
+   "dur": 2.9167,
+   "grade": {
+    "match_L50": 23.0,
+    "match_sat": 0.455
+   },
+   "speed": [
+    [
+     0,
+     2.0
+    ],
+    [
+     1,
+     2.0
+    ]
+   ]
+  },
+  {
+   "name": "3_engine_start_v3",
+   "src": "src_v3_draft480_smooth/s3_engine_start.mp4",
+   "src_in": 0.3,
+   "dur": 3.2083,
+   "grade": {
+    "match_L50": 40.0,
+    "match_sat": 0.286
+   }
+  },
+  {
+   "name": "4_low_arc_right_v3",
+   "src": "src_v3_draft480_smooth/s4_low_arc_right.mp4",
+   "src_in": 0.0,
+   "dur": 3.0833,
+   "grade": {
+    "match_L50": 25.1,
+    "match_sat": 0.404
+   },
+   "speed": [
+    [
+     0,
+     1.17
+    ],
+    [
+     1,
+     1.17
+    ]
+   ]
+  },
+  {
+   "name": "5_chase",
+   "src": "src_v2_draft480_smooth/s5_chase.mp4",
+   "src_in": 0.5,
+   "dur": 3.0833,
+   "trans_out": {
+    "type": "slide",
+    "dir": "left",
+    "frames": 12
+   },
+   "grade": {
+    "match_L50": 47.2,
+    "match_sat": 0.247
+   }
+  }
+ ],
+ "card": {
+  "dur": 2.0,
+  "brand": "TURISMO WHEELS",
+  "navy": "#0A1B2B",
+  "red": "#C7222A",
+  "contact": "contact.local.json"
+ },
+ "_note": "v3 test: shots 2-4 generated with a blurred grey motion-reference clip of the reference shots (contamination check pending)"
+}
