@@ -99,3 +99,24 @@ White card: logo (PNG with alpha, `logo`, width `logo_w`) or the brand name type
 - Cadence: no repeated frames on moving shots (a frame identical to its neighbour on a moving shot = speed < 1 on real-time footage → regenerate as HFR).
 - Stills at every transition midpoint and at every title — look at them at full size.
 - Product check: spoke count and centre cap on every wheel shot, frame 1 and last frame.
+
+
+## EDIT-SMOOTH — `scripts/smooth_motion.py` (run before reel_fx)
+
+AI video has a hidden defect: at each temporal-chunk boundary (every 24 frames for Seedance
+at 24 fps) the virtual camera jumps by a fraction of a percent in scale and a pixel or two
+in position. It is invisible on a contact sheet but the eye reads it as "not a real camera".
+Measured on the RS11 EVO drafts: motion deviation on frames 24/48/72/96/120 was 3–8× that of
+the other frames.
+
+```bash
+# trim to the used window with 0.5 s of handle, then:
+python3 scripts/smooth_motion.py trimmed.mp4 smooth.mp4 --sigma 3 --margin 1.04 --phase 36 --report
+```
+
+- `--sigma` (frames): 2.5–3.5 for pushes/slides, up to 5 for chase shots. Too high and it
+  flattens intended ease-ins (the report warns when the correction exceeds the overscan).
+- `--margin`: fixed overscan (1.03 = 3 %). Use 1.05–1.06 for moving-camera shots.
+- `--phase`: number of frames cut off the start of the original clip, so the report measures
+  the real chunk boundaries.
+- Target: hitch ratio ≈ 1.0 (or below) for both scale and translation.

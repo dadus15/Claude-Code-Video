@@ -1,0 +1,55 @@
+{
+ "fps": 24,
+ "crf": 19,
+ "finish": {
+  "grain": 0.025,
+  "halation": 0.2,
+  "vignette": 0.3,
+  "contrast": 1.06,
+  "saturation": 1.03
+ },
+ "shots": [
+  {
+   "name": "1_hook_wide_push",
+   "src": "src_v2_draft480_smooth/s1_hook_wide.mp4",
+   "src_in": 0.5,
+   "dur": 2.0
+  },
+  {
+   "name": "2_rear_wheel_slide_hfr",
+   "src": "src_v2_draft480_smooth/s2_rear_wheel_hfr.mp4",
+   "src_in": 0.5,
+   "dur": 2.9
+  },
+  {
+   "name": "3_drive_off",
+   "src": "src_v2_draft480_smooth/s3_drive_off.mp4",
+   "src_in": 0.5,
+   "dur": 2.5
+  },
+  {
+   "name": "4_ground_front_hfr",
+   "src": "src_v2_draft480_smooth/s4_ground_front_hfr.mp4",
+   "src_in": 0.5,
+   "dur": 3.8
+  },
+  {
+   "name": "5_chase",
+   "src": "src_v2_draft480_smooth/s5_chase.mp4",
+   "src_in": 0.5,
+   "dur": 3.8,
+   "trans_out": {
+    "type": "slide",
+    "dir": "left",
+    "frames": 12
+   }
+  }
+ ],
+ "card": {
+  "dur": 2.0,
+  "brand": "TURISMO WHEELS",
+  "navy": "#0A1B2B",
+  "red": "#C7222A",
+  "contact": "contact.local.json"
+ }
+}

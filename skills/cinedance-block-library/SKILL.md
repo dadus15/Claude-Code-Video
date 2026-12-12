@@ -649,6 +649,7 @@ python3 scripts/reel_fx.py edl.json out.mp4    # needs ffmpeg, numpy, opencv-pyt
 | EDIT-FINISH | grain, halation, vignette, chromatic aberration, contrast, saturation | Unifies AI shots into one "shot on film" look |
 | EDIT-LETTERBOX | animated cinema bars | Opening/closing "film" moment |
 | EDIT-CARD | white brand end card, CTA, light sweep | Last 2.5–3 s |
+| EDIT-SMOOTH | `scripts/smooth_motion.py` — removes the once-per-second camera "pulse" of AI clips (gimbal-style path smoothing) | **Every generated shot, before the edit.** Trim to the used window ± 0.5 s first, then `--sigma 2.5–5 --margin 1.03–1.06 --phase <trimmed frames> --report` |
 
 Edit rules (from the reference and current product-reel practice):
 - When recreating a reference, copy its shot count and cut times exactly (Vossen Short: 5 shots in 15 s: 2.0 / 2.9 / 2.5 / 3.8 / 3.8 s). Otherwise: 5–8 shots in 15 s, 2–4 s each.
@@ -670,6 +671,8 @@ Edit rules (from the reference and current product-reel practice):
 | Shot plan built from a *related* film, not the reel itself | The reel could not be downloaded; the plan guessed "parked beauty only" and was wrong (the reel has a drive-off and a chase shot) | Analyse the reference reel itself first (Higgsfield `video_analysis_create` on its YouTube copy, cross-checked against YouTube's 25/50/75 % frames; `scripts/analyze_reference.py` on an MP4), then copy its shot count, timings, speeds and cut points 1:1 |
 | Captions, title and card on a reference that has no text | House style applied over the reference | When the brief says "1:1", the reference's text rules win; put the brand on the object (demo plate) and keep the CTA to a short card after the reference length |
 | Inconsistent light between shots (fog vs golden hour) | No shared light description | One LIGHT-BREATH + GRADE-LOCK text pasted into every shot prompt |
+| Camera "breathes" once per second; motion reads as CG even on clean, smooth shots | Seedance builds clips from temporal chunks; at every 24-frame boundary the virtual camera jumps (measured 3–8× the motion deviation of other frames, scale and position) | Run `smooth_motion.py` on every shot (trim first; keep correction inside the overscan; check the report reads ≈ 1.0). Measure with `analyze_reference.py` (`frames.csv`: scale/inlier spikes at frames 24, 48, 72 …) |
+| Car stands still for the first 2 s of a drive-off | The model holds the start frame (duplicate frames, zero motion) before the action | Read `dups` and speed in the per-second table and set `src_in` where the action starts; write the action start at 0.5–1 s in ACTION timecodes |
 | Car too small in the hook | Wide frame with no size rule | FIRST-FRAME states the car's size as a fraction of frame width |
 
 ### Checklist additions (v2)
@@ -679,3 +682,4 @@ Edit rules (from the reference and current product-reel practice):
 - [ ] No competitor frame passed to the video model
 - [ ] Shots that will be ramped are generated with SPEED-HFR
 - [ ] Draft 480p approved before the 1080p final; credit cost quoted before generating
+- [ ] Every shot passed through `smooth_motion.py`; hitch ratio ≈ 1.0, no reflected edges
