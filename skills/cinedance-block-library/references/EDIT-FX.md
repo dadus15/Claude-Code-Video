@@ -120,3 +120,12 @@ python3 scripts/smooth_motion.py trimmed.mp4 smooth.mp4 --sigma 3 --margin 1.04 
 - `--phase`: number of frames cut off the start of the original clip, so the report measures
   the real chunk boundaries.
 - Target: hitch ratio ≈ 1.0 (or below) for both scale and translation.
+
+## EDIT-FLOW and EDIT-WHEEL — measured lessons (RS11 EVO, Dec 2026)
+
+- `scripts/smoothness.py` splits optical flow into near (bottom third) and far (top third) layers and reports speed, jitter and relative jitter. Reference slider shot: 0.03 / 0.03.
+- Raw Seedance clips: 0.04. Our v3 edit with a reel_fx 2× speed curve: 0.10 near / 0.18 far — the judder was ours, not the generator's.
+- Fix: `path_lock.py --speed 2.0 --fps 30 --no-correct` (constant retime, DIS flow in-betweens) → 0.04 / 0.03.
+- Do not "correct" the camera path with a global warp on parallax shots: RANSAC flips between layers and injects jitter (0.22).
+- What post cannot fix: true parallax. Reference near/far 2.40, generated 0.77 — that has to come from the generation (lower camera, closer foreground, lateral slider move in the prompt).
+- `wheel_replace.py`: rim ellipse fitted per frame (radial edge search + robust fitEllipse), smoothed, affine-mapped from the render ellipse; L* gain/offset and half the a/b shift matched; synthetic grain at 0.55× the shot's noise. Never copy the original's high frequencies into the composite (ghost spokes). Spinning wheels need a different method.
