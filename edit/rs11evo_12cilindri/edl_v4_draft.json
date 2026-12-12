@@ -1,0 +1,76 @@
+{
+ "fps": 30,
+ "crf": 19,
+ "finish": {
+  "grain": 0.025,
+  "halation": 0.15,
+  "vignette": 0.18,
+  "contrast": 1.0,
+  "saturation": 1.0
+ },
+ "shots": [
+  {
+   "name": "1_hook_wide_push",
+   "src": "v4work/f30_s1.mp4",
+   "src_in": 0.0,
+   "dur": 2.1662,
+   "grade": {
+    "match_L50": 29.5,
+    "match_sat": 0.272
+   }
+  },
+  {
+   "name": "2_slider_right_v4b",
+   "src": "v4work/f30_s2.mp4",
+   "src_in": 0.0,
+   "dur": 2.9328,
+   "grade": {
+    "match_L50": 23.0,
+    "match_sat": 0.455
+   }
+  },
+  {
+   "name": "3_engine_start_v4b",
+   "src": "v4work/f30_s3p.mp4",
+   "src_in": 0.0,
+   "dur": 3.1995,
+   "grade": {
+    "match_L50": 40.0,
+    "match_sat": 0.286
+   }
+  },
+  {
+   "name": "4_low_arc_v4a_rev",
+   "src": "v4work/f30_s4.mp4",
+   "src_in": 0.0,
+   "dur": 3.0662,
+   "grade": {
+    "match_L50": 25.1,
+    "match_sat": 0.404
+   }
+  },
+  {
+   "name": "5_chase_v4a",
+   "src": "v4work/f30_s5.mp4",
+   "src_in": 0.0,
+   "dur": 3.0995,
+   "trans_out": {
+    "type": "slide",
+    "dir": "left",
+    "frames": 12
+   },
+   "grade": {
+    "match_L50": 47.2,
+    "match_sat": 0.247
+   }
+  }
+ ],
+ "card": {
+  "dur": 2.0,
+  "brand": "TURISMO WHEELS",
+  "navy": "#0A1B2B",
+  "red": "#C7222A",
+  "contact": "contact.local.json"
+ },
+ "_note": "v4: shots 2-5 regenerated without competitor clip; wheels composited from client renders (wheel_replace); 30 fps via flow retime (path_lock); no speed curves; s4 = v4a reversed for camera direction; s3 + 1.3 %W/s digital pan"
+}

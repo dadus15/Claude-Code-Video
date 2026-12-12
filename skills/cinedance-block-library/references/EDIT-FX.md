@@ -129,3 +129,11 @@ python3 scripts/smooth_motion.py trimmed.mp4 smooth.mp4 --sigma 3 --margin 1.04 
 - Do not "correct" the camera path with a global warp on parallax shots: RANSAC flips between layers and injects jitter (0.22).
 - What post cannot fix: true parallax. Reference near/far 2.40, generated 0.77 — that has to come from the generation (lower camera, closer foreground, lateral slider move in the prompt).
 - `wheel_replace.py`: rim ellipse fitted per frame (radial edge search + robust fitEllipse), smoothed, affine-mapped from the render ellipse; L* gain/offset and half the a/b shift matched; synthetic grain at 0.55× the shot's noise. Never copy the original's high frequencies into the composite (ghost spokes). Spinning wheels need a different method.
+
+### v4 round (same project) — what else held
+- **Pick the take by layer speed, not by the global motion number.** `match_motion.py` mixes layers; on parallax shots the near/far speeds from `smoothness.py` are the truth. A take whose near/far matches the reference at 1× needs no retime.
+- **Wrong camera direction, right everything else → play it backwards** (`ffmpeg -vf reverse`) when nothing in the frame has an arrow of time (parked car, static leaves). Keeps the car un-mirrored, unlike a flip. Zoom sign flips with it.
+- **Too fast → slow it with flow in-betweens** (`path_lock.py --speed 0.55`), matching the *far* layer to the reference; a parked car tolerates it.
+- **Tripod pans can be topped up digitally** (pan = 2D shift). Do it with a sub-pixel warp (cv2.warpAffine), never with an ffmpeg `crop` x-expression: crop snaps to whole pixels and stutters (jitter 0.66 vs 0.02).
+- **wheel_replace:** choose the ellipse-to-ellipse map with the least rotation, or the wheel turns 90° (caliper moves); prefilter the render (σ = 0.5/scale) before shrinking it, or the drilled disc aliases into a speckled mesh; cap the grain level (small wheels).
+- Text prompts still do not pin direction reliably: 3 of 8 v4 takes moved the wrong way; budget 2 takes per shot.

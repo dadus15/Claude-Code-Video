@@ -66,7 +66,19 @@ def ell_affine(src, dst):
         return R @ np.diag([a, b]), np.array([cx, cy])
     Ms, cs = M(src)
     Md, cd = M(dst)
-    A = Md @ np.linalg.inv(Ms)
+    # Any rotation of the unit circle maps one ellipse onto the other: pick the one whose
+    # overall map has the least rotation, so the wheel is never spun (caliper stays put).
+    Msi = np.linalg.inv(Ms)
+    best, A = None, None
+    for th in np.deg2rad(np.arange(0, 360, 1.0)):
+        Rt = np.array([[np.cos(th), -np.sin(th)], [np.sin(th), np.cos(th)]])
+        C = Md @ Rt @ Msi
+        if np.linalg.det(C) <= 0:
+            continue
+        U, _, Vt = np.linalg.svd(C)
+        rot = abs(np.arctan2((U @ Vt)[1, 0], (U @ Vt)[0, 0]))
+        if best is None or rot < best:
+            best, A = rot, C
     return np.hstack([A, (cd - A @ cs)[:, None]]).astype(np.float32)
 
 
@@ -159,7 +171,11 @@ def main():
     for i, f in enumerate(frames):
         e = sm[i]
         M = ell_affine(er, e)
-        wr = cv2.warpAffine(rnd, M, (w, h), flags=cv2.INTER_AREA, borderMode=cv2.BORDER_REPLICATE)
+        # warpAffine does not antialias when shrinking: prefilter the render for this scale,
+        # otherwise the drilled disc and spoke edges alias into a speckled mesh on small wheels
+        sc = (e[2] + e[3]) / (er[2] + er[3])
+        src = cv2.GaussianBlur(rnd, (0, 0), 0.5 / sc) if sc < 0.8 else rnd
+        wr = cv2.warpAffine(src, M, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
         lab = cv2.cvtColor(wr, cv2.COLOR_BGR2LAB).astype(np.float32)
         lab[..., 0] = lab[..., 0] * gain + off
         lab[..., 1:] += ab_shift
@@ -177,6 +193,7 @@ def main():
         hf = cv2.cvtColor(f, cv2.COLOR_BGR2GRAY).astype(np.float32)
         hf = hf - cv2.GaussianBlur(hf, (0, 0), 1.0)
         lvl = 1.4826 * np.median(np.abs(hf[mi])) if mi.any() else 1.5
+        lvl = min(lvl, 2.0)  # small wheels: the median picks up spoke detail, not sensor grain
         noise = rng.standard_normal((h, w)).astype(np.float32) * lvl * 0.55
         out = f.astype(np.float32) * (1 - mask) + (wr.astype(np.float32) + noise[..., None]) * mask
         out = np.clip(out, 0, 255).astype(np.uint8)

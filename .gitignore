@@ -2,3 +2,4 @@
 *.local.json
 # rendered outputs (contain the CTA contact details)
 renders/
+edit/*/v4work/
